@@ -229,6 +229,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self._wasserfall_einrichten()
         self._extras_improved()
         self._senden_einrichten()
+        self._band_verbinden()
         self._modi_einrichten()
         try:
             from dxm_hopping import BandHopping         # Band-Hopping wie WS (Menü Werkzeuge)
@@ -406,6 +407,25 @@ class MainWindow(QMainWindow, SendeSteuerung):
             t.append("%d°" % round(az))
         return " ".join(t)
 
+    def text_schrift(self):
+        """Schrift der Fenster Bandaktivität und Rx-Frequenz (Einstellungen → Allgemein → Schriftart für
+        dekodierten Text), sonst Courier 10 wie WSJT-X."""
+        f = QFont()
+        if self.cfg("DecodedTextFont") and f.fromString(self.cfg("DecodedTextFont")):
+            return f
+        return QFont("Courier", 10)
+
+    def text_schrift_setzen(self):
+        """Textschrift für beide Fenster setzen – beim Start und nach OK in den Einstellungen. Die Spaltenköpfe
+        bekommen dieselbe Schrift (wie WSJT-X), damit UTC, dB, DT und Freq genau über ihren Spalten stehen."""
+        f = self.text_schrift()
+        for b in (self.decodedTextBrowser, self.decodedTextBrowser2):
+            b.setContentFont(f)
+            b.viewport().update()
+        for lab in (self.lh_decodes_headings_label, self.rh_decodes_headings_label):
+            lab.setFont(f)
+            lab.update()
+
     # ---------- Oberfläche ----------
     def _oberflaeche(self):
         self.setWindowTitle("WSJT-X DX Expedition  v%s   by DN9REH   (%s)" % (VERSION, STAND))
@@ -413,18 +433,10 @@ class MainWindow(QMainWindow, SendeSteuerung):
         ico = os.path.join(HIER, "dxmonitor.ico")
         if os.path.isfile(ico):
             self.setWindowIcon(QIcon(ico))
-        f = QFont()
-        if self.cfg("DecodedTextFont") and f.fromString(self.cfg("DecodedTextFont")):
-            pass
-        else:
-            f = QFont("Courier", 10)
         for b in (self.decodedTextBrowser, self.decodedTextBrowser2):
             b.app = self
-            b.setContentFont(f)
-        # Spaltenköpfe in derselben Schrift wie die Zeilen (wie WSJT-X), damit UTC, dB, DT, Freq genau darüber stehen
-        for lab in (self.lh_decodes_headings_label, self.rh_decodes_headings_label):
-            lab.setFont(f)
             b.selectCallsign.connect(lambda mods, w=b: self.doubleClickOnCall(w, mods))
+        self.text_schrift_setzen()
         # Reiter: Bandaktivität / Rx-Frequenz und Karte (einzige Ergänzung zu WSJT-X)
         split = self.decodes_splitter
         lay = QMainWindow.centralWidget(self).layout()
@@ -715,7 +727,11 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.actionQrz.triggered.connect(self.qrz_dialog)
         self.menuFile.insertAction(self.actionSettings, self.actionQrz)
         self.actionSettings.setShortcut("F2")
-        self.actionWide_Waterfall.triggered.connect(self.wasserfall)
+        # Ansicht → Wasserfall: ein Haken zum Ein- und Ausschalten (Haken = Wasserfall offen)
+        self.actionWide_Waterfall.setCheckable(True)
+        self.actionWide_Waterfall.setToolTip("Wasserfall ein- oder ausschalten (Haken = an).")
+        self.actionWide_Waterfall.triggered.connect(self._wasserfall_menue)
+        self.menuView.aboutToShow.connect(self._wasserfall_haken)
         # Werkzeuge → Referenzspektrum messen / löschen (für „Ref.-Spek.“ im Wasserfall, wie WSJT-X)
         for name, tun in (("actionMeasure_reference_spectrum", "ref_messen"), ("actionErase_reference_spectrum", "ref_loeschen")):
             a = getattr(self, name, None)
@@ -919,6 +935,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self._band_vorher = b
         if self.wide:
             self.wide.info(self.dial)
+        if getattr(self, "wfNeu", None) is not None:
+            self.wfNeu.info(self.dial)
 
     # ---------- Betriebsarten (FT8, FT4, MSK144, Q65, JT65, JT9, JT4, FST4, FST4W, WSPR) ----------
     MODUS_FARBE = {"FT8": "#ff6699", "FT4": "#ff0099", "FT2": "#ffb000", "MSK144": "#ff6666", "Q65": "#99ff33", "JT65": "#66ff66",
@@ -991,6 +1009,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
             self._bandliste_fuellen()                       # weitere Frequenzen gelten je Betriebsart
         if getattr(self, "wide", None) is not None:
             self.wide.modus(mode)                           # Split im Wasserfall nur bei FST4 (wie WSJT-X)
+        if getattr(self, "wfNeu", None) is not None:
+            self.wfNeu.modus(mode)
         if mode != "FT8" and getattr(self, "hound_an", lambda: False)():
             self.houndButton.setChecked(False)              # Hound gibt es nur in FT8
         # Periode: zuletzt gewählte je Betriebsart, sonst Vorgabe
@@ -1064,6 +1084,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.last_period = None
         try:
             self.wide.widePlot.leeren()              # Wasserfall mit den Rufzeichen des alten Bandes auch leeren
+            self.wfNeu.leeren()
         except Exception:
             pass
         for cb in (getattr(self.karte, "cbNurBand", None) if self.karte else None, getattr(self.stationen, "cbBand", None)):
@@ -1082,6 +1103,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.E.m["TxFreq"] = str(v)
         if self.wide:
             self.wide.marker(self.rx_freq, self.tx_freq)
+            self.wfNeu.marker(self.rx_freq, self.tx_freq)
 
     def _rx_changed(self, v):
         self.rx_freq = v
@@ -1089,6 +1111,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.empfang_einstellen()
         if self.wide:
             self.wide.marker(self.rx_freq, self.tx_freq)
+            self.wfNeu.marker(self.rx_freq, self.tx_freq)
 
     def decodiertiefe(self, v):
         self.E.m["NDepth"] = str(v)
@@ -1529,6 +1552,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
                     self.signal_meter_widget.setValue(v, v)
                 if self.wide:
                     self.wide.audio(d)
+                    self.wfNeu.audio(d)
                 self._nf_anzeige(d.get("clip", 0))
             elif art == "empfang":
                 self._empfang_status(d)
@@ -2071,6 +2095,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
                     code = self.cty.flag(st["lk"]["e"])
                     fahne = self.flag_bild(code) if code else None
                 self.wide.rufzeichen(call, d["df"], int((per + 1) * self.TRperiod * 1000) - 1, kat, land, fahne)
+                self.wfNeu.rufzeichen(call, d["df"], int((per + 1) * self.TRperiod * 1000) - 1, kat, land, fahne)
 
     # ---------- Empfangenes über einen Neustart behalten (bis 24 Stunden) ----------
     ARCHIV = os.path.join(APPDATA, "Empfangen.json")
@@ -2240,10 +2265,16 @@ class MainWindow(QMainWindow, SendeSteuerung):
         from dxm_settings import EinstellungenDialog
         dlg = EinstellungenDialog(self)
         self._einst_dlg = dlg
+        schrift_war = (self.cfg("Font"), self.cfg("DecodedTextFont"))
         ok = dlg.exec_()
         self._einst_dlg = None
         if ok:
             self.cat.c = self.sender.c = self.E.c        # neue Funkgerät-Einstellungen übernehmen
+            if self.cfg("Font") != schrift_war[0]:
+                schrift_setzen(QApplication.instance(), self)
+                self._knoepfe_schrift()
+            if self.cfg("DecodedTextFont") != schrift_war[1]:
+                self.text_schrift_setzen()
             try:
                 self.alarm.neu_laden()
             except Exception:
@@ -2261,6 +2292,22 @@ class MainWindow(QMainWindow, SendeSteuerung):
             self._wd_anzeige()
             if getattr(self, "udp", None):
                 self.udp.einstellen()                   # UDP-Server / Port geändert
+        self._einst_freigeben(dlg)
+
+    def _einst_freigeben(self, dlg):
+        """Geschlossenes Einstellungsfenster freigeben. Es besteht aus rund 900 Teilen; blieben sie bestehen,
+        würde jedes Umstellen von Schrift oder Hell/Dunkel mit jedem Öffnen der Einstellungen langsamer.
+        Lädt das Fenster noch etwas herunter (Hamlib, CTY, CALL3), bleibt es bestehen, damit der Download
+        zu Ende läuft."""
+        try:
+            for name in ("hamlib_download_button", "CTY_download_button", "CALL3_download_button",
+                         "CALL3_EME_download_button"):
+                b = getattr(dlg, name, None)
+                if b is not None and not b.isEnabled():
+                    return
+            dlg.deleteLater()
+        except Exception:
+            pass
 
     # ---------- Einstellungen der ersten Version (Reiter „DX Expedition“) ----------
     def extras_anwenden(self, dunkel):
@@ -2708,9 +2755,19 @@ class MainWindow(QMainWindow, SendeSteuerung):
 
     def _wasserfall_einrichten(self):
         from PyQt5.QtWidgets import QDockWidget, QSplitter, QVBoxLayout, QWidget
+        from PyQt5.QtWidgets import QStackedWidget
         from dxm_widegraph import WideGraph
+        import dxm_panorama
         self.wide = WideGraph(self, eingebettet=True)
         self.wide.setMinimumHeight(170)
+        # Der Wasserfall aus WSJT-X und der neue Look (wie die CW-Konsole) liegen übereinander – einer ist zu sehen
+        self.wfNeu = dxm_panorama.WasserfallNeu(self)
+        self.wfNeu.setMinimumHeight(170)
+        self.wfNeu.originalWunsch.connect(lambda: self.wasserfall_look(False))
+        self.wfNeu.abstimmen.connect(lambda hz: self.setze_dial(hz))
+        self.wfHalter = QStackedWidget()
+        self.wfHalter.addWidget(self.wide)
+        self.wfHalter.addWidget(self.wfNeu)
         self._platz_wechsel = False
         # Dock für eigenes Fenster / oben / unten
         self.wfDock = QDockWidget("Wasserfall", self)
@@ -2718,7 +2775,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.wfDock.setAllowedAreas(Qt.TopDockWidgetArea | Qt.BottomDockWidgetArea)
         self.wfDock.setFeatures(QDockWidget.DockWidgetMovable | QDockWidget.DockWidgetFloatable |
                                 QDockWidget.DockWidgetClosable)
-        self.wfDock.setWidget(self.wide)
+        self.wfDock.setWidget(self.wfHalter)
         self.wfKopf = WasserfallKopf(self)               # eigene Titelleiste: Knöpfe Fenster / Oben / Mitte / Unten
         self.wfDock.setTitleBarWidget(self.wfKopf)
         self.addDockWidget(Qt.BottomDockWidgetArea, self.wfDock)
@@ -2763,18 +2820,63 @@ class MainWindow(QMainWindow, SendeSteuerung):
         aus.triggered.connect(self.wasserfall_aus)
         menue.addAction(aus)
         self.menuView.insertMenu(self.actionWide_Waterfall, menue)
+        self.actionWfNeu = QAction("Wasserfall im neuen Look (wie die CW-Konsole)", self, checkable=True)
+        self.actionWfNeu.setToolTip("NORMAL/3D, REF, FARBE, GROSS, TEMPO und das Band-Spektrum vom Funkgerät.\n"
+                                    "Aus: der Wasserfall aus WSJT-X.")
+        self.actionWfNeu.toggled.connect(lambda an: self.wasserfall_look(an))
+        self.actionWfNeu.triggered.connect(self._look_menue)
+        self.menuView.insertAction(self.actionWide_Waterfall, self.actionWfNeu)
+        self.wasserfall_look(bool(self.E.m.get("WfNeu", True)))
         # Angedockt (oben/Mitte/unten) nur auf dem Hauptreiter Bandaktivität – auf Karte, Gesucht & Alarm,
         # Stationen und Logbuch weg, damit dort der ganze Platz frei ist. Als eigenes Fenster bleibt er stehen.
         self._haupt_reiter = self.mainTabs.widget(0)
         self._wf_reiter_weg = False
         self.mainTabs.currentChanged.connect(self._wasserfall_reiter)
-        self.wasserfall_platz(self.E.m.get("WfPlatz", "fenster"), zeigen=bool(self.E.m.get("WfOffen", False)))
+        # an, aber in der Mitte eingeklappt (ganz nach unten geschoben): nur die Leiste zum Hochziehen steht da
+        self._wf_eingeklappt = False
+        platz = self.E.m.get("WfPlatz", "fenster")
+        offen = bool(self.E.m.get("WfOffen", False))
+        eingeklappt = offen and platz == "mitte" and bool(self.E.m.get("WfEingeklappt", False))
+        self.wasserfall_platz(platz, zeigen=offen and not eingeklappt)
+        self._wf_eingeklappt = eingeklappt
         self._wasserfall_reiter()
+        # Unter den Reitern eine Leiste zum Hochziehen: holt den Wasserfall in die Mitte. Ganz nach unten
+        # geschoben verschwindet er wieder, dann steht die Leiste wieder da.
+        self.mitte.setCollapsible(1, True)
+        self.mitte.splitterMoved.connect(self._mitte_bewegt)
+        self.ziehLeiste = ZiehLeiste(self)
+        lay.insertWidget(lay.indexOf(self.mitte) + 1, self.ziehLeiste, 0)
+        # Steht kein Wasserfall in der Mitte (er ist aus oder an einem anderen Platz), verschiebt die Leiste nur
+        # die Unterkante der Listen: Das Bedienteil rückt mit hoch, der Platz bleibt ganz unten im Fenster frei –
+        # unter der Leiste erscheint nichts, und der Wasserfall wird weder eingeschaltet noch verschoben.
+        self._mitte_stretch = stretch
+        self.untenFrei = FreiUnten()
+        lay.addWidget(self.untenFrei, 0)
+        self.untenFrei.hide()
+        try:
+            self._leiste_hoch = 0 if (offen and platz != "fenster") else max(0, int(self.E.m.get("LeisteHoch", 0) or 0))
+        except (TypeError, ValueError):
+            self._leiste_hoch = 0
+        self._frei_setzen()
+        self.ziehLeiste.pruefen()
 
     def wasserfall_platz(self, platz, zeigen=True):
         if platz not in dict(self.PLAETZE):
             platz = "fenster"
         self._platz_wechsel = True
+        if zeigen or platz != "mitte":
+            self._wf_eingeklappt = False
+            self.E.m["WfEingeklappt"] = False
+        # War die Leiste hochgeschoben und der Wasserfall kommt jetzt in die Mitte, bekommt er genau diesen Platz.
+        # Wird er oben oder unten angedockt, rückt das Bedienteil wieder nach unten (sonst blieben für die Listen
+        # nur ein paar Zeilen). Im eigenen Fenster bleibt die Leiste, wo sie ist.
+        fertig = hasattr(self, "untenFrei")
+        in_mitte = zeigen and platz == "mitte" and fertig
+        andocken = zeigen and platz in ("oben", "unten") and fertig and not getattr(self, "_reiter_zurueck", False)
+        frei_war = self.leiste_hoch() if in_mitte else 0
+        listen_war = self.mitte.height()
+        if in_mitte or andocken:
+            self._leiste_unten()
         try:
             self.E.m["WfPlatz"] = platz
             self.platzAktionen[platz].setChecked(True)
@@ -2782,11 +2884,21 @@ class MainWindow(QMainWindow, SendeSteuerung):
                 k.platz(platz)
             if platz == "mitte":
                 self.wfDock.hide()
-                self.mitteHalter.layout().addWidget(self.wide)
-                self.wide.show()
+                self.mitteHalter.layout().addWidget(self.wfHalter)
+                self.wfHalter.show()
                 self.mitteHalter.setVisible(zeigen)
+                passt = False
+                if frei_war:                                # er steht genau in dem Platz, den die Leiste frei gemacht hat
+                    self._leiste_pruefen()
+                    QMainWindow.centralWidget(self).layout().activate()
+                    unten = self.mitte.height() - self.mitte.handleWidth() - listen_war
+                    if unten >= self.mitteHalter.minimumSizeHint().height():
+                        self.mitte.setSizes([listen_war, unten])
+                        passt = True
                 g = self.E.m.get("WfMitte")
-                if g:
+                if passt:
+                    pass
+                elif isinstance(g, (list, tuple)) and len(g) == 2 and min(g) > 60:
                     self.mitte.setSizes(g)
                 else:
                     h = max(400, self.mitte.height())
@@ -2794,9 +2906,9 @@ class MainWindow(QMainWindow, SendeSteuerung):
             else:
                 self.mitteHalter.hide()
                 self.mitte.setSizes([100000, 0])            # Mitte frei machen, sonst fehlt unten Platz
-                if self.wfDock.widget() is not self.wide:
-                    self.wfDock.setWidget(self.wide)
-                    self.wide.show()
+                if self.wfDock.widget() is not self.wfHalter:
+                    self.wfDock.setWidget(self.wfHalter)
+                    self.wfHalter.show()
                 if platz == "fenster":
                     self.wfDock.setFloating(True)
                     geo = self.E.m.get("WfDockGeo")
@@ -2820,8 +2932,51 @@ class MainWindow(QMainWindow, SendeSteuerung):
                     self.wfDock.raise_()
         finally:
             self._platz_wechsel = False
+        self._frei_setzen()
+        self._leiste_pruefen()
         self.wide.info(self.dial)
         self.wide.marker(self.rx_freq, self.tx_freq)
+        self.wfNeu.info(self.dial)
+        self.wfNeu.marker(self.rx_freq, self.tx_freq)
+
+    def wasserfall_look(self, neu):
+        """Wasserfall im neuen Look (wie die CW-Konsole) oder der aus WSJT-X."""
+        neu = bool(neu)
+        self.wide.gross_zurueck()                        # großes Fenster des Originals zu (es kommt zurück)
+        if not neu:
+            self.wfNeu.gross_zurueck()                   # großes Fenster zu, das Bild kommt zurück
+        else:
+            self.wfNeu.einstellungen_lesen()             # Breite, Balken, Rufzeichen wie im WSJT-X-Wasserfall
+        self.wfHalter.setCurrentWidget(self.wfNeu if neu else self.wide)
+        self.E.m["WfNeu"] = neu
+        a = getattr(self, "actionWfNeu", None)
+        if a is not None and a.isChecked() != neu:
+            a.blockSignals(True)
+            a.setChecked(neu)
+            a.blockSignals(False)
+
+    def _look_menue(self, *_):
+        """Ansicht → Wasserfall im neuen Look: Wer das Aussehen wählt, will den Wasserfall sehen. Ist er aus oder
+        eingeklappt, wird er dabei gezeigt (sonst passierte beim Anklicken sichtbar nichts)."""
+        if not (self.wfDock.isVisible() or self.mitteHalter.isVisible()):
+            self.wasserfall()
+        self._wasserfall_haken()
+
+    def _band_verbinden(self):
+        """Band-Spektrum: Wünsche des neuen Wasserfalls ans CAT, Zeilen und REF vom CAT zurück."""
+        n, c = self.wfNeu, self.cat
+        n.bandWunsch.connect(c.band_spektrum)
+        n.spanneWunsch.connect(c.band_spanne)
+        n.refWunsch.connect(c.band_ref)
+        c.spektrum.connect(n.spektrum)
+        c.band_stand.connect(n.band_stand)
+        c.ref_stand.connect(n.ref_stand)
+        c.band_rate.connect(n.band_rate)
+        c.verbindung.connect(n.funk_stand)               # ohne Funkgerät springt der Ton-Wasserfall für BAND ein
+        c.meldung.connect(lambda t: self.status(t, 10000))
+        c.ptt_an.connect(n.sendet)
+        n._band_gemeldet = None
+        n._band_pruefen_bald()
 
     def _dock_gezogen(self, *_):
         """Mit der Maus herausgezogen oder oben/unten angedockt: Platz merken."""
@@ -2831,10 +2986,89 @@ class MainWindow(QMainWindow, SendeSteuerung):
             neu = "fenster"
         else:
             neu = "oben" if self.dockWidgetArea(self.wfDock) == Qt.TopDockWidgetArea else "unten"
+        if self.E.m.get("WfPlatz") == "fenster" and neu != "fenster" and getattr(self, "_leiste_hoch", 0):
+            self._leiste_unten()                         # aus dem eigenen Fenster angedockt: Bedienteil wieder nach unten
         self.E.m["WfPlatz"] = neu
         self.platzAktionen[neu].setChecked(True)
         for k in (self.wfKopf, self.wfKopfMitte):
             k.platz(neu)
+
+    def wasserfall_hochziehen(self):
+        """Leiste hochgezogen, während der Wasserfall in der Mitte eingeklappt ist: wieder zeigen. Sonst nichts –
+        die Leiste schaltet den Wasserfall nicht ein und holt ihn von keinem anderen Platz."""
+        if not self._wf_eingeklappt:
+            return False
+        self._wf_reiter_weg = False
+        self.wasserfall_platz("mitte", zeigen=True)
+        return True
+
+    # ----- Leiste ohne Wasserfall in der Mitte: Unterkante der Listen verschieben -----
+    def _leiste_unten(self):
+        """Leiste wieder ganz nach unten: die Listen reichen bis zum Bedienteil."""
+        self._leiste_hoch = 0
+        self.E.m["LeisteHoch"] = 0
+        self._frei_setzen()
+
+    def _frei_abstand(self):
+        return max(0, QMainWindow.centralWidget(self).layout().spacing())
+
+    def leiste_hoch(self):
+        """So weit ist die Leiste gerade hochgeschoben (Pixel; 0: die Listen reichen bis zum Bedienteil)."""
+        f = self.untenFrei
+        return 0 if f.isHidden() else f.height() + self._frei_abstand()
+
+    def leiste_setzen(self, hoch, grenze=None):
+        """Leiste um so viele Pixel hochschieben: Listen kleiner, das Bedienteil rückt mit."""
+        hoch = int(hoch) if grenze is None else min(int(hoch), int(grenze))
+        self._leiste_hoch = hoch if hoch > self._frei_abstand() else 0
+        self._frei_setzen()
+
+    def _frei_setzen(self):
+        """Freier Platz ganz unten: nur, wenn die Leiste hochgeschoben ist und kein Wasserfall in der Mitte steht
+        (auch nicht eingeklappt) – und nur auf dem Hauptreiter (Karte, Logbuch … behalten die ganze Höhe)."""
+        f = getattr(self, "untenFrei", None)
+        if f is None:
+            return
+        lay = QMainWindow.centralWidget(self).layout()
+        haupt = self.mainTabs.currentWidget() is self._haupt_reiter
+        mitte = not self.mitteHalter.isHidden() or self._wf_eingeklappt
+        h = self._leiste_hoch - self._frei_abstand() if haupt and not mitte else 0
+        an = h > 0
+        if an:
+            f.hoehe(h)
+        f.setVisible(an)
+        # solange unten Platz frei bleibt, bekommen die Listen genau den Rest der Höhe
+        lay.setStretch(lay.indexOf(self.mitte), 1 if an else self._mitte_stretch)
+
+    def _mitte_bewegt(self, *_):
+        """Trennleiste über dem Wasserfall in der Mitte ganz nach unten geschoben: Wasserfall einklappen. Er bleibt
+        an, unter den Reitern steht wieder die Leiste zum Hochziehen. Aus ist er nur mit dem Kreuz oder dem Menü."""
+        s = self.mitte.sizes()
+        if len(s) > 1 and s[1] == 0 and self.mitteHalter.isVisible():
+            self.mitteHalter.hide()
+            self._wf_eingeklappt = True
+            self.E.m["WfOffen"] = True
+            self.E.m["WfEingeklappt"] = True
+            self._leiste_pruefen()
+
+    def _leiste_pruefen(self):
+        z = getattr(self, "ziehLeiste", None)
+        if z is not None:
+            z.pruefen()
+
+    def _wasserfall_menue(self, an):
+        """Ansicht → Wasserfall: Haken setzen zeigt ihn (am gewählten Platz), Haken weg schaltet ihn aus."""
+        if an:
+            self.wasserfall()
+        else:
+            self.wasserfall_aus()
+            self.E.m["WfOffen"] = False
+        self._wasserfall_haken()
+
+    def _wasserfall_haken(self):
+        a = getattr(self, "actionWide_Waterfall", None)
+        if a is not None and hasattr(self, "wfDock"):
+            a.setChecked(bool(self._wasserfall_sichtbar()))
 
     def wasserfall(self):
         self._wf_reiter_weg = False
@@ -2843,8 +3077,11 @@ class MainWindow(QMainWindow, SendeSteuerung):
 
     def wasserfall_aus(self):
         self._wf_reiter_weg = False
+        self._wf_eingeklappt = False
+        self.E.m["WfEingeklappt"] = False
         self.wfDock.hide()
         self.mitteHalter.hide()
+        self._leiste_pruefen()
 
     def _wasserfall_reiter(self, *_):
         """Reiterwechsel: angedockter Wasserfall nur auf dem Hauptreiter (Bandaktivität / Rx-Frequenz)."""
@@ -2852,7 +3089,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
             return
         haupt = self.mainTabs.currentWidget() is self._haupt_reiter
         angedockt = self.E.m.get("WfPlatz", "fenster") in ("oben", "mitte", "unten")
-        if not haupt and angedockt and self._wasserfall_sichtbar():
+        if not haupt and angedockt and self._wasserfall_sichtbar() and not self._wf_eingeklappt:
             if self.mitteHalter.isVisible():
                 self.E.m["WfMitte"] = self.mitte.sizes()      # Aufteilung merken, für die Rückkehr
             elif self.wfDock.isVisible() and not self.wfDock.isFloating():
@@ -2863,13 +3100,22 @@ class MainWindow(QMainWindow, SendeSteuerung):
         elif haupt and self._wf_reiter_weg:
             self._wf_reiter_weg = False
             if angedockt:
-                self.wasserfall_platz(self.E.m.get("WfPlatz"), zeigen=True)
+                self._reiter_zurueck = True              # nur wieder zeigen – die Leiste bleibt, wo sie war
+                try:
+                    self.wasserfall_platz(self.E.m.get("WfPlatz"), zeigen=True)
+                finally:
+                    self._reiter_zurueck = False
+        self._frei_setzen()
 
     def _wasserfall_sichtbar(self):
-        return self.wfDock.isVisible() or self.mitteHalter.isVisible() or bool(getattr(self, "_wf_reiter_weg", False))
+        """Wasserfall an: zu sehen, auf einem anderen Reiter nur weggeräumt oder in der Mitte eingeklappt."""
+        return (self.wfDock.isVisible() or self.mitteHalter.isVisible() or bool(getattr(self, "_wf_reiter_weg", False))
+                or bool(getattr(self, "_wf_eingeklappt", False)))
 
     def _wasserfall_merken(self):
         self.E.m["WfOffen"] = self._wasserfall_sichtbar()
+        self.E.m["WfEingeklappt"] = bool(getattr(self, "_wf_eingeklappt", False))
+        self.E.m["LeisteHoch"] = int(getattr(self, "_leiste_hoch", 0))
         self.E.m["WfControls"] = self.wide.cbControls.isChecked()
         if self.wfDock.isFloating():
             self.E.m["WfDockGeo"] = bytes(self.wfDock.saveGeometry().toBase64()).decode()
@@ -3055,6 +3301,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
                            "QMainWindow::separator:hover { background: %s; }" % (grund, hover))
         if hasattr(self, "mitte"):
             self.mitte.farben(grund, hover)
+        if hasattr(self, "ziehLeiste"):
+            self.ziehLeiste.update()
 
     def _knoepfe_stil(self, dunkel):
         """Knöpfe mit eigenem Stylesheet (nur :checked) bekämen im dunklen Stil einen hellen Grund – Grundfarbe ergänzen."""
@@ -3118,6 +3366,21 @@ class MainWindow(QMainWindow, SendeSteuerung):
                 if not orig and b.property("dxm_min_w") is not None:
                     b.setStyleSheet("")
                     b.setMinimumWidth(int(b.property("dxm_min_w")))
+
+    def _knoepfe_schrift(self):
+        """Nach einem Wechsel der Programmschrift: Knopfbreiten neu bestimmen wie beim Programmstart. Die Breiten,
+        die _knoepfe_stil sich gemerkt hat, gelten für die alte Schrift – Knöpfe zuerst auf den Stil der Vorlage
+        zurück, das Gemerkte vergessen, dann den Stil neu anwenden."""
+        for b in self.findChildren(QPushButton):
+            orig = b.property("dxm_orig_ss")
+            if orig:
+                b.setStyleSheet(orig)
+            elif b.property("dxm_min_w") is not None:
+                b.setStyleSheet("")
+                b.setMinimumWidth(int(b.property("dxm_min_w")))
+                b.setProperty("dxm_min_w", None)
+                b.setProperty("dxm_hint_w", None)
+        self._knoepfe_stil(bool(self.E.m.get("Dunkel", False)))
 
     def sprache(self, code):
         if code == self.E.m.get("Sprache", "de"):
@@ -3240,6 +3503,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
         except Exception:
             pass
         if self.wide:
+            self.wfNeu.schliessen()
+            self.wide.gross_zurueck()
             self._wasserfall_merken()
             self.E.speichern()
         e.accept()
@@ -3441,7 +3706,7 @@ from PyQt5.QtWidgets import QSplitter, QSplitterHandle
 class GriffHandle(QSplitterHandle):
     def __init__(self, o, parent):
         super().__init__(o, parent)
-        self.setToolTip("Ziehen: Wasserfall größer oder kleiner")
+        self.setToolTip("Ziehen: Wasserfall größer oder kleiner. Ganz nach unten: einklappen (die Leiste bleibt zum Hochziehen).")
         self.setMouseTracking(True)
         self._ueber = False
 
@@ -3477,6 +3742,175 @@ class GriffSplitter(QSplitter):
         self.grund, self.hover = grund, hover
         for i in range(self.count()):
             self.handle(i).update()
+
+
+def _griff_malen(w, p, grund, hover, ueber, pfeile=False):
+    """Trennleiste wie zwischen den Fenstern: Grundton, sieben Griffpunkte in der Mitte."""
+    from PyQt5.QtGui import QPainter, QPen
+    from PyQt5.QtCore import QPointF
+    p.fillRect(w.rect(), QColor(hover if ueber else grund))
+    p.setRenderHint(QPainter.Antialiasing)
+    punkte = getattr(w.window(), "griff_punkte", None)
+    farbe = QColor(255, 255, 255, 220) if (ueber or punkte is None) else QColor(punkte)
+    p.setPen(Qt.NoPen)
+    p.setBrush(farbe)
+    cx, cy = w.width() / 2, w.height() / 2
+    for i in range(-3, 4):
+        p.drawEllipse(int(cx + i * 9 - 2), int(cy - 2), 4, 4)
+    if pfeile:                                   # kleine Pfeile nach oben: hier lässt sich etwas hochziehen
+        p.setPen(QPen(farbe, 1.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.setBrush(Qt.NoBrush)
+        for x in (cx - 62, cx + 62):
+            p.drawPolyline(QPointF(x - 5, cy + 2), QPointF(x, cy - 2.5), QPointF(x + 5, cy + 2))
+
+
+class FreiUnten(_QWidget):
+    """Freier Platz ganz unten im Fenster, unter dem Bedienteil: so viel, wie die Leiste bei ausgeschaltetem
+    Wasserfall hochgeschoben ist. Gibt nach, wenn das Fenster kleiner wird (Mindesthöhe 0)."""
+
+    def __init__(self):
+        super().__init__()
+        from PyQt5.QtWidgets import QSizePolicy
+        self._h = 0
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
+
+    def hoehe(self, h):
+        h = max(0, int(h))
+        if h != self._h:
+            self._h = h
+            self.updateGeometry()
+
+    def sizeHint(self):
+        from PyQt5.QtCore import QSize
+        return QSize(0, self._h)
+
+    def minimumSizeHint(self):
+        from PyQt5.QtCore import QSize
+        return QSize(0, 0)
+
+
+class ZiehLeiste(_QWidget):
+    """Leiste zwischen den Reitern (Bandaktivität / Rx-Frequenz) und dem Bedienteil, solange in der Mitte kein
+    Wasserfall zu sehen ist. Sie lässt sich immer verschieben:
+    - Wasserfall in der Mitte eingeklappt (ganz nach unten geschoben): nach oben ziehen zeigt ihn wieder.
+    - sonst (Wasserfall aus oder an einem anderen Platz): sie verschiebt nur die Unterkante der Listen, das
+      Bedienteil rückt mit. Es erscheint kein Wasserfall und keine Fläche; der Platz bleibt ganz unten im
+      Fenster frei. Den Wasserfall schaltet sie nicht ein und holt ihn von keinem anderen Platz."""
+    SCHWELLE = 10
+
+    def __init__(self, haupt):
+        super().__init__()
+        self.haupt = haupt
+        self.setFixedHeight(9)
+        self.setCursor(Qt.SplitVCursor)
+        self.setMouseTracking(True)
+        self._ueber = False
+        self._start = None
+        self._offen = False
+        self._aus = False
+        self._hoch0 = 0
+        self._grenze = 0
+        haupt.mitteHalter.installEventFilter(self)
+        haupt.wfDock.installEventFilter(self)
+        haupt.mainTabs.currentChanged.connect(lambda *_: self.pruefen())
+
+    def eventFilter(self, obj, e):
+        from PyQt5.QtCore import QEvent
+        if e.type() in (QEvent.Show, QEvent.Hide):
+            QTimer.singleShot(0, self.pruefen)
+        return False
+
+    def pruefen(self):
+        if self._start is not None:              # beim Ziehen bleibt sie stehen
+            return
+        h = self.haupt
+        haupt = h.mainTabs.currentWidget() is getattr(h, "_haupt_reiter", None)
+        # immer da, solange in der Mitte kein Wasserfall zu sehen ist – an, aus oder eingeklappt
+        self.setVisible(bool(haupt) and not h.mitteHalter.isVisible())
+        if self._klappt():
+            self.setToolTip("Nach oben ziehen: Wasserfall hier in der Mitte zeigen – so hoch, wie du ziehst.\n"
+                            "Ganz nach unten geschoben klappt er wieder ein.")
+        else:
+            self.setToolTip("Ziehen: Listen kleiner oder größer – das Bedienteil rückt mit.\n"
+                            "Der Wasserfall wird dabei weder eingeschaltet noch verschoben.")
+        self.update()
+
+    def _klappt(self):
+        """Wasserfall steht eingeklappt in der Mitte: Hochziehen zeigt ihn wieder."""
+        return bool(getattr(self.haupt, "_wf_eingeklappt", False))
+
+    def enterEvent(self, e):
+        self._ueber = True
+        self.update()
+
+    def leaveEvent(self, e):
+        self._ueber = False
+        self.update()
+
+    def paintEvent(self, _e):
+        from PyQt5.QtGui import QPainter
+        sp = self.haupt.mitte
+        p = QPainter(self)
+        # Pfeile nur, wenn Hochziehen den Wasserfall zeigt
+        _griff_malen(self, p, sp.grund, sp.hover, self._ueber or self._start is not None, pfeile=self._klappt())
+        p.end()
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            h = self.haupt
+            self._start = e.globalPos().y()
+            self._offen = False
+            self._aus = not self._klappt()
+            if self._aus:                        # kein Wasserfall in der Mitte: nur die Unterkante der Listen verschieben
+                self._hoch0 = h.leiste_hoch()
+                self._grenze = h.mitte.height() + self._hoch0 - max(h.mainTabs.minimumHeight(),
+                                                                    h.mitte.minimumSizeHint().height())
+            self.update()
+        e.accept()
+
+    def mouseMoveEvent(self, e):
+        if self._start is None:
+            return
+        hoch = self._start - e.globalPos().y()
+        h = self.haupt
+        if self._aus:
+            h.leiste_setzen(max(0, self._hoch0 + hoch), self._grenze)
+            e.accept()
+            return
+        if not self._offen:
+            if hoch < self.SCHWELLE:
+                return
+            if not h.wasserfall_hochziehen():
+                return
+            self._offen = True
+        gesamt = h.mitte.height() - h.mitte.handleWidth()
+        unten = max(h.mitteHalter.minimumSizeHint().height(), min(gesamt - h.mainTabs.minimumHeight(), hoch))
+        if gesamt > 0 and unten > 0:
+            h.mitte.setSizes([max(0, gesamt - unten), unten])
+        e.accept()
+
+    def mouseReleaseEvent(self, e):
+        if self._start is not None:
+            self._start = None
+            if self._aus:
+                self._aus = False
+                self.haupt.E.m["LeisteHoch"] = int(self.haupt._leiste_hoch)
+                self.update()
+                e.accept()
+                return
+            offen = self._offen and self.haupt.mitteHalter.isVisible()
+            self._offen = False
+            self.pruefen()
+            self.update()
+            if offen:
+                self.haupt.E.m["WfOffen"] = True
+                QTimer.singleShot(0, self._merken)               # erst wenn die Leiste weg ist
+        e.accept()
+
+    def _merken(self):
+        h = self.haupt
+        if h.mitteHalter.isVisible():
+            h.E.m["WfMitte"] = h.mitte.sizes()
 
 
 # ---------------------------------------------------------------------------
@@ -3555,6 +3989,22 @@ def stil_setzen(app, dunkel):
     haken_stil(app, dunkel)
 
 
+def schrift_setzen(app, w):
+    """Schrift des Programms (Einstellungen → Allgemein → Schriftart) setzen – beim Start und nach OK in den
+    Einstellungen. Solange das Programm ein eigenes Stylesheet trägt, erreicht eine neue Schrift die schon
+    vorhandenen Fenster nicht; es wird deshalb kurz abgenommen und danach unverändert wieder gesetzt. So sieht
+    das Programm nach OK genauso aus wie nach einem Neustart."""
+    f = QFont()
+    if not (w.cfg("Font") and f.fromString(w.cfg("Font"))):
+        return
+    qss = app.styleSheet()
+    if qss:
+        app.setStyleSheet("")
+    app.setFont(f)
+    if qss:
+        app.setStyleSheet(qss)
+
+
 def main():
     QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
     if os.name == "nt":
@@ -3581,9 +4031,7 @@ def main():
                 app.installTranslator(t)
         QLocale.setDefault(QLocale(QLocale.German, QLocale.Germany))
     w = MainWindow()
-    f = QFont()
-    if w.cfg("Font") and f.fromString(w.cfg("Font")):
-        app.setFont(f)
+    schrift_setzen(app, w)
     stil_setzen(app, w.E.m.get("Dunkel", False))
     w._knoepfe_stil(w.E.m.get("Dunkel", False))
     geo = w.E.m.get("Fenster")

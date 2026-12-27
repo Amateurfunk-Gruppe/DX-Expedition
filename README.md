@@ -28,6 +28,8 @@ Entwickelt von Dietmar, DN9REH.
 - Arbeitsfrequenzen wie WSJT-X (Einstellungen → Frequenzen): einfügen, bearbeiten, bevorzugt, laden und speichern (.qrg / .qrg.json)
 - Band-Hopping über gewählte Bänder, Senden stoppen bei zu hohem SWR
 - Rufzeichen im Wasserfall mit Fahne und Land: Doppelklick beginnt das QSO
+- Wasserfall im neuen Look (umschaltbar zum Original aus WSJT-X): NORMAL/3D, REF, FARBE, TEMPO, GROSS
+- Band-Spektrum vom Funkgerät (IC-7300, IC-705, IC-9700, IC-7610): SPAN, REF, Klick stimmt ab
 - Fahne und Land neben jedem Rufzeichen, Info-Fenster zu jeder Zeile mit „Übernehmen“
 
 **Karte und Beam**

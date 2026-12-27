@@ -80,6 +80,8 @@ FUNKTIONEN = [
         "Wasserfall mit Rufzeichen, Landesfahne und Land, eigene Titelleiste mit „Platz: Fenster / Oben / Mitte / Unten“",
         "Angedockt bekommt er immer sichtbaren Platz, unten wird nichts abgeschnitten",
         "Spektrum als geglättete giftgrüne Linie mit Verlauf und Spitzenwert-Linie",
+        "Wasserfall im neuen Look wie die CW-Konsole: NORMAL/3D, REF (AUTO oder fest), FARBE (Paletten, Kurve), TEMPO, BIS, GROSS (eigenes Fenster) – Knopf ORIGINAL zurück zum WSJT-X-Wasserfall",
+        "Band-Spektrum vom Funkgerät (IC-7300, IC-705, IC-9700, IC-7610 über Hamlib): SPAN, REF mit AUTO, Klick auf ein Signal stimmt ab",
     ]),
     ("Karte", [
         "Tag & Nacht (NASA, mit Stadtlichtern), Satellit (Tagbild, Graulinie als Linie), OpenStreetMap, eingebaute Karte ohne Internet",

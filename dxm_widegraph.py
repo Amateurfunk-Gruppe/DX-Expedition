@@ -11,6 +11,70 @@ from PyQt5.QtWidgets import QCheckBox, QDialog, QPushButton, QVBoxLayout
 HIER = os.path.dirname(os.path.abspath(__file__))
 
 
+def _t(text):
+    try:
+        import dxm_i18n
+        return dxm_i18n.tr(text)
+    except Exception:
+        return text
+
+
+_SPEC_REGLER = None
+
+
+def spec_regler(wg):
+    """Regler links im Wasserfall aus WSJT-X: verschiebt die Grenze zwischen Wasserfall und Spektrum („Spec %“)."""
+    global _SPEC_REGLER
+    if _SPEC_REGLER is None:
+        import dxm_panorama as pan
+
+        class SpecRegler(pan.TrennRegler):
+            GRIFF_H = 16
+            UNTEN, OBEN = 10, 90                         # Prozent für das Spektrum, die der Regler erlaubt
+
+            def __init__(self, wg):
+                super().__init__(wg.widePlot)
+                self.wg = wg
+                self.setToolTip(_t("Grenze zwischen Wasserfall und Spektrum verschieben (Spec %).") + "\n"
+                                + _t("Griff ziehen, auf die Schiene klicken oder Mausrad.") + "\n"
+                                + _t("Nach oben: größeres Spektrum, nach unten: mehr Wasserfall. Doppelklick: 30 %."))
+
+            def _masse(self):
+                p = self.bild
+                return p.SCALE_H, max(1, p.height() - p.SCALE_H)
+
+            def _y_grenze(self):
+                oben, H = self._masse()
+                return oben + H - int(H * self.wg.sbPercent2dPlot.value() / 100)
+
+            def _setzen(self, pct):
+                self.wg.sbPercent2dPlot.setValue(max(self.UNTEN, min(self.OBEN, int(pct))))
+                self.update()
+
+            def _da(self):
+                return True
+
+            def _griff(self):
+                return self._y_grenze() - self.y() - self.GRIFF_H / 2.0, self.GRIFF_H
+
+            def _nach(self, y_lokal):
+                y_lokal = max(self.GRIFF_H / 2.0, min(self.height() - self.GRIFF_H / 2.0, float(y_lokal)))
+                oben, H = self._masse()
+                self._setzen(round(100.0 * (oben + H - (y_lokal + self.y())) / H))
+
+            def _rad(self, hoch):
+                self._setzen(self.wg.sbPercent2dPlot.value() + (5 if hoch else -5))
+
+            def _fertig(self):
+                pass                                     # Spec % speichert sich schon beim Verstellen
+
+            def _grund(self):
+                self._setzen(30)
+
+        _SPEC_REGLER = SpecRegler
+    return _SPEC_REGLER(wg)
+
+
 class WideGraph(QDialog):
     def __init__(self, app, eingebettet=False):
         super().__init__(None, Qt.Widget if eingebettet else Qt.Window)
@@ -70,11 +134,12 @@ class WideGraph(QDialog):
         self.sbPercent2dPlot.setValue(int(m.get("WfPercent2D", self.sbPercent2dPlot.value() or 30)))
         self.smoSpinBox.setValue(int(m.get("WfSmooth", self.smoSpinBox.value() or 1)))
         p.pct2d, p.art2d = self.sbPercent2dPlot.value(), self.spec2dComboBox.currentIndex()
+        self.zero2dSlider.setValue(int(m.get("WfPlotZero2D", self.zero2dSlider.value())))
         p.gain2d, p.zero2d, p.smo = self.gain2dSlider.value(), self.zero2dSlider.value(), max(1, self.smoSpinBox.value())
         self.sbPercent2dPlot.valueChanged.connect(lambda v: (setattr(p, "pct2d", v), m.__setitem__("WfPercent2D", v), p.update()))
         self.spec2dComboBox.currentIndexChanged.connect(lambda i: (setattr(p, "art2d", i), p.update()))
         self.gain2dSlider.valueChanged.connect(lambda v: (setattr(p, "gain2d", v), p.update()))
-        self.zero2dSlider.valueChanged.connect(lambda v: (setattr(p, "zero2d", v), p.update()))
+        self.zero2dSlider.valueChanged.connect(lambda v: (setattr(p, "zero2d", v), m.__setitem__("WfPlotZero2D", v), p.update()))
         self.smoSpinBox.valueChanged.connect(lambda v: (setattr(p, "smo", max(1, v)), m.__setitem__("WfSmooth", v)))
         # Balken, Freq, Abflachen, Ref.-Spek. wie WSJT-X
         self.cbBars.setChecked(bool(m.get("WfBalken", True)))
@@ -128,13 +193,21 @@ class WideGraph(QDialog):
         loeschen = QPushButton("Löschen")
         loeschen.setToolTip("Wasserfall und Rufzeichen leeren")
         loeschen.clicked.connect(p.leeren)
+        self.neuerLook = QPushButton("Neuer Look")
+        self.neuerLook.setToolTip("Wasserfall im neuen Look wie die CW-Konsole: NORMAL/3D, REF, FARBE, GROSS, TEMPO\n"
+                                  "und das Band-Spektrum vom Funkgerät. Zurück hierher: Knopf ORIGINAL.")
+        self.neuerLook.clicked.connect(lambda: hasattr(app, "wasserfall_look") and app.wasserfall_look(True))
         box.addLayout(bis_zeile)
         ruf_zeile = QHBoxLayout()            # beide Häkchen in einer Reihe: der Wasserfall bleibt so hoch wie bisher
         ruf_zeile.setSpacing(8)
         ruf_zeile.addWidget(self.cbRufzeichen)
         ruf_zeile.addWidget(self.cbLand)
         box.addLayout(ruf_zeile)
-        box.addWidget(loeschen)
+        knopf_zeile = QHBoxLayout()          # Löschen und Neuer Look in einer Reihe
+        knopf_zeile.setSpacing(6)
+        knopf_zeile.addWidget(loeschen)
+        knopf_zeile.addWidget(self.neuerLook)
+        box.addLayout(knopf_zeile)
         self.gridLayout.addLayout(box, 0, self.gridLayout.columnCount(), max(1, self.gridLayout.rowCount()), 1)
         geo = m.get("WfFenster")
         if eingebettet:
@@ -146,6 +219,237 @@ class WideGraph(QDialog):
             self.resize(int(m.get("WfPlotWidth", 918)) + 20, 300)
         self._bis(self.cbBis.isChecked())
         self.farben(bool(m.get("Dunkel")))
+        self._gross = None
+        self._zoom = 0
+        self._knoepfe_einrichten()
+
+    # ---------- Knöpfe im Bild wie im neuen Look: REF, FARBE, GROSS, SPAN, TEMPO ----------
+    # Sie bedienen nur die Einstellungen, die der Wasserfall aus WSJT-X schon hat (Zero, Palette, Bis, N Avg).
+    TEMPI = (("langsam", 5), ("mittel", 2), ("schnell", 1))          # N Avg: 0,5 s / 0,2 s / 0,1 s je Zeile
+    BREITEN = (2500, 3000, 3500, 4000, 5000)
+    ZOOMS = (1000, 500, 250)
+
+    def _knoepfe_einrichten(self):
+        import dxm_panorama as pan
+        p = self.widePlot
+        self.k_ref = pan.RefKnopf(p)
+        self.k_ref.clicked.connect(self._ref_menue)
+        self.k_ref.rad.connect(lambda d: self._ref_setzen(self._ref_wert() + d))
+        self.k_farbe = pan.chip(p, "FARBE", 60, "Farben wählen: alle Paletten aus WSJT-X und die eigene.")
+        self.k_farbe.clicked.connect(self._farbe_menue)
+        self.k_gross = pan.chip(p, "GROSS", 62, "Der Wasserfall in einem eigenen, großen Fenster – beliebig groß zu ziehen,\n"
+                                                "auch auf einem zweiten Bildschirm (F11: Vollbild). Fenster schließen: zurück hierher.")
+        self.k_gross.clicked.connect(self.gross)
+        self.k_neu = pan.chip(p, "NEUER LOOK", 92, "Zum Wasserfall im neuen Look: NORMAL/3D, TON/BAND und das Band-Spektrum vom Funkgerät.\n"
+                                                   "Zurück hierher: Knopf ORIGINAL.")
+        self.k_neu.clicked.connect(lambda: hasattr(self.app, "wasserfall_look") and self.app.wasserfall_look(True))
+        self.spec_regler = spec_regler(self)
+        p.links_frei = pan.TrennRegler.BREITE
+        self.sbPercent2dPlot.valueChanged.connect(lambda _v: self.spec_regler.update())
+        self.w_span = pan.wahl(p, 168)
+        for hz in self.BREITEN:
+            self.w_span.addItem(pan._t("SPAN 0 – %s kHz") % pan._komma("%g" % (hz / 1000.0)), "bis:%d" % hz)
+        for hz in self.ZOOMS:
+            self.w_span.addItem(pan._t("SPAN ± %s Hz um Rx") % hz, "zoom:%d" % hz)
+        self.w_span.setToolTip("Breite des Wasserfalls: von 0 bis 2,5 … 5 kHz, oder vergrößert ± 1000 / 500 / 250 Hz\n"
+                               "um die Rx-Frequenz (das Bild folgt dann der Rx-Frequenz).")
+        self.w_span.activated.connect(self._span_gewaehlt)
+        self.w_tempo = pan.wahl(p, 140)
+        for schl, navg in self.TEMPI:
+            self.w_tempo.addItem("TEMPO " + schl, navg)
+        self.w_tempo.setToolTip("Wie schnell der Wasserfall läuft (N Avg): langsam 2 Zeilen je Sekunde,\n"
+                                "mittel 5, schnell 10.")
+        self.w_tempo.activated.connect(lambda i: self.waterfallAvgSpinBox.setValue(int(self.w_tempo.itemData(i))))
+        self.waterfallAvgSpinBox.valueChanged.connect(lambda _v: self._knoepfe_zeigen())
+        self.zeroSlider.valueChanged.connect(lambda _v: self._knoepfe_zeigen())
+        self.zero2dSlider.valueChanged.connect(lambda _v: self._knoepfe_zeigen())
+        self.cbBis.toggled.connect(lambda _v: self._knoepfe_zeigen())
+        self.sbBis.valueChanged.connect(lambda _v: self._knoepfe_zeigen())
+        p.installEventFilter(self)
+        self._knoepfe_zeigen()
+        self._knoepfe_setzen()
+
+    def eventFilter(self, obj, e):
+        if obj is self.widePlot and e.type() == e.Resize:
+            self._knoepfe_setzen()
+        return False
+
+    def _knoepfe_setzen(self):
+        p = self.widePlot
+        w, h = p.width(), p.height()
+        y = p.SCALE_H + 4                                  # unter der Frequenzskala
+        self.k_ref.move(6, y)
+        x = w - 6
+        for b in (self.k_gross, self.k_neu, self.k_farbe):
+            x -= b.width()
+            b.move(x, y)
+            b.setVisible(x > 6 + self.k_ref.width() + 6)
+            x -= 6
+        x = w - 6
+        for wl in (self.w_tempo, self.w_span):
+            x -= wl.width()
+            wl.move(x, h - 24)
+            wl.setVisible(x >= 150 and h >= 90)
+            x -= 6
+        # Regler für Spec % links: von unter REF bis kurz über den Boden (10 … 90 % Spektrum)
+        oben, H = p.SCALE_H, max(1, h - p.SCALE_H)
+        y_von = max(y + self.k_ref.height() + 4, oben + int(H * 0.10) - 10)
+        y_bis = min(h - 2, oben + int(H * 0.90) + 10)
+        self.spec_regler.setGeometry(0, y_von, self.spec_regler.BREITE, max(0, y_bis - y_von))
+        self.spec_regler.setVisible(h >= 120 and y_bis - y_von > 40)
+        for k in (self.spec_regler, self.k_ref, self.k_farbe, self.k_neu, self.k_gross, self.w_span, self.w_tempo):
+            k.raise_()
+
+    def _knoepfe_zeigen(self):
+        """Knöpfe nach den Einstellungen beschriften (auch wenn sie unten in den Reglern geändert wurden)."""
+        self.k_ref.beschriften(self._ref_wert(), self.zeroSlider.value() == 0 and self.zero2dSlider.value() == 0, False)
+        self.k_ref.setToolTip(_t("Helligkeit des Wasserfalls und Höhe des Spektrums (Regler „Zero“).") + "\n"
+                              + _t("AUTO: 0 dB. Fester Wert: heller (+) oder dunkler (−) in dB.") + "\n"
+                              + _t("Mausrad: ±0,5 dB (schaltet AUTO aus). Klick: AUTO oder ein fester Wert."))
+        i = self.w_tempo.findData(self.waterfallAvgSpinBox.value())
+        self.w_tempo.setCurrentIndex(i)
+        if self._zoom:
+            i = self.w_span.findData("zoom:%d" % self._zoom)
+        else:
+            i = self.w_span.findData("bis:%d" % self.sbBis.value()) if self.cbBis.isChecked() else -1
+        self.w_span.setCurrentIndex(i)
+
+    # REF: verschiebt Zero (Wasserfall, 7 Stufen je dB) und Zero des Spektrums (6 je dB) gemeinsam
+    def _ref_wert(self):
+        db = self.app.E.m.get("WfRefDb")
+        if isinstance(db, (int, float)) and int(round(db * 7)) == self.zeroSlider.value():
+            return float(db)                         # der eingestellte Wert in 0,5-dB-Schritten
+        return self.zeroSlider.value() / 7.0         # unten am Regler „Zero“ verstellt
+
+    def _ref_setzen(self, db):
+        db = max(-7.0, min(7.0, round(float(db) * 2.0) / 2.0))
+        self.app.E.m["WfRefDb"] = db
+        self.zeroSlider.setValue(int(round(db * 7)))
+        self.zero2dSlider.setValue(int(round(db * 6)))
+        self._knoepfe_zeigen()
+
+    def _ref_menue(self):
+        import dxm_panorama as pan
+        from PyQt5.QtWidgets import QMenu, QWidgetAction
+        m = QMenu(self)
+        m.setStyleSheet(pan.MENUE_STIL)
+        auto = self.zeroSlider.value() == 0 and self.zero2dSlider.value() == 0
+        a = m.addAction(pan._t("AUTO – Rauschboden immer auf derselben Höhe"))
+        a.setCheckable(True)
+        a.setChecked(auto)
+        a.triggered.connect(lambda _=False: self._ref_setzen(0.0))
+        m.addSeparator()
+        regler = pan.RefRegler(self._ref_wert())
+        regler.schieber.setRange(-14, 14)                   # ± 7 dB (so weit reicht der Regler „Zero“)
+        regler.gewaehlt.connect(self._ref_setzen)
+        wa = QWidgetAction(m)
+        wa.setDefaultWidget(regler)
+        m.addAction(wa)
+        m.addSeparator()
+        for db in (5.0, 2.0, 1.0, 0.0, -1.0, -2.0, -5.0):
+            b = m.addAction(("%+.0f dB" % db) if db else "0 dB")
+            b.setCheckable(True)
+            b.setChecked(not auto and abs(self._ref_wert() - db) < 0.01)
+            b.triggered.connect(lambda _=False, db=db: self._ref_setzen(db))
+        self._menue = m
+        m.exec_(self.k_ref.mapToGlobal(self.k_ref.rect().bottomLeft()))
+
+    def _farbe_menue(self):
+        import dxm_paletten
+        import dxm_panorama as pan
+        from PyQt5.QtWidgets import QMenu
+        m = QMenu(self)
+        m.setStyleSheet(pan.MENUE_STIL)
+        jetzt = self.paletteComboBox.currentText()
+        for name in dxm_paletten.namen():
+            text = "User defined" if name == dxm_paletten.EIGENE and pan._englisch() else name
+            lut = dxm_paletten.lut(name, self.app.E.m.get("WfPaletteEigene"))
+            pan.menue_zeile(m, pan.streifen_bild(lut), text, name == jetzt,
+                            lambda n=name: self.paletteComboBox.setCurrentText(n))
+        m.addSeparator()
+        m.addAction(pan._t("Eigene Farben anpassen …")).triggered.connect(self._palette_anpassen)
+        self._menue = m
+        m.exec_(self.k_farbe.mapToGlobal(self.k_farbe.rect().bottomLeft()))
+
+    def _span_gewaehlt(self, i):
+        daten = self.w_span.itemData(i)
+        if not daten:
+            return
+        art, hz = str(daten).split(":")
+        hz = int(hz)
+        p = self.widePlot
+        if art == "bis":
+            self._zoom = 0
+            p.fstart = self.fStartSpinBox.value()
+            self.sbBis.setValue(int(hz))
+            if self.cbBis.isChecked():
+                self._bis(True)
+            else:
+                self.cbBis.setChecked(True)
+        else:
+            self._zoom = int(hz)
+            self._zoom_setzen()
+        self._knoepfe_zeigen()
+
+    def _zoom_setzen(self):
+        """± Hz um die Rx-Frequenz (nur die Anzeige – Start und Bis in den Einstellungen bleiben, wie sie sind)."""
+        p = self.widePlot
+        rx = int(getattr(p, "rx", 1500) or 1500)
+        p.fstart = max(0, rx + 25 - self._zoom)
+        p.bis = p.fstart + 2 * self._zoom
+        p.update()
+
+    # GROSS: der Wasserfall in einem eigenen Fenster, an seinem Platz steht so lange ein Hinweis
+    def gross(self):
+        import dxm_panorama as pan
+        if self._gross is not None:
+            if self._gross.isMinimized():
+                self._gross.showNormal()
+            self._gross.raise_()
+            self._gross.activateWindow()
+            return
+        halter = getattr(self.app, "wfHalter", None)
+        if halter is None:
+            return
+        fen = pan.GrossFenster(self.app, pan._t("Wasserfall – WSJT-X DX Expedition"))
+        fen.zu.connect(self.gross_zurueck)
+        self._platzhalter = pan.Platzhalter()
+        self._platzhalter.setText(pan._t("Der Wasserfall steht im großen Fenster.") + "\n" + pan._t("Klick hier: zurückholen"))
+        self._platzhalter.geklickt.connect(self.gross_zurueck)
+        i = halter.indexOf(self)
+        halter.insertWidget(i, self._platzhalter)
+        halter.setCurrentWidget(self._platzhalter)
+        halter.removeWidget(self)
+        fen.layout().addWidget(self)
+        self.show()
+        self._gross = fen
+        g = self.app.E.m.get("WfGrossGeo") or []
+        if len(g) == 4 and g[2] >= 400 and g[3] >= 200:
+            fen.setGeometry(int(g[0]), int(g[1]), int(g[2]), int(g[3]))
+        else:
+            fen.resize(max(900, self.app.width() - 120), max(460, int(self.app.height() * 0.6)))
+        fen.show()
+
+    def gross_zurueck(self):
+        fen = self._gross
+        if fen is None:
+            return
+        self._gross = None
+        halter = self.app.wfHalter
+        r = fen.normalGeometry() if fen.isFullScreen() else fen.geometry()
+        self.app.E.m["WfGrossGeo"] = [r.x(), r.y(), r.width(), r.height()]
+        fen.layout().removeWidget(self)
+        i = halter.indexOf(self._platzhalter)
+        halter.insertWidget(max(0, i), self)
+        halter.setCurrentWidget(self)
+        halter.removeWidget(self._platzhalter)
+        self._platzhalter.deleteLater()
+        try:
+            fen.zu.disconnect()
+        except TypeError:
+            pass
+        fen.hide()
+        fen.deleteLater()
 
     def _bpp(self, v):
         self.widePlot.bpp = v
@@ -277,6 +581,9 @@ class WideGraph(QDialog):
             self.app.empfang_einstellen()
 
     def _bis(self, an):
+        if getattr(self, "_zoom", 0):
+            self._zoom = 0
+            self.widePlot.fstart = self.fStartSpinBox.value()
         m = self.app.E.m
         m["WfBisAn"], m["WfBis"] = bool(an), self.sbBis.value()
         self.widePlot.bis = self.sbBis.value() if an else None
@@ -305,13 +612,19 @@ class WideGraph(QDialog):
 
     def marker(self, rx, tx):
         self.widePlot.rx, self.widePlot.tx = rx, tx
+        if getattr(self, "_zoom", 0):
+            self._zoom_setzen()                      # vergrößert: das Bild folgt der Rx-Frequenz
         self.widePlot.update()
 
     def audio(self, d):
         # auch weiterrechnen, solange er nur wegen eines anderen Reiters ausgeblendet ist – sonst fehlt beim
         # Zurückkommen ein Stück
-        if not self.isVisible() and not getattr(self.app, "_wf_reiter_weg", False):
-            return
+        if not self.widePlot._ref_ziel:            # beim Messen des Referenzspektrums immer rechnen
+            if not self.isVisible() and not getattr(self.app, "_wf_reiter_weg", False):
+                return
+            halter = getattr(self.app, "wfHalter", None)
+            if halter is not None and halter.currentWidget() is not self and getattr(self, "_gross", None) is None:
+                return                          # der neue Look ist zu sehen – hier nicht rechnen
         a = array("h")
         a.frombytes(base64.b64decode(d["pcm"]))
         self.widePlot.samples(a.tolist(), d.get("t", 0))

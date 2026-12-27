@@ -15,6 +15,10 @@ WSJT-X Transceiver/HamlibTransceiver.cpp:
 „Ham Radio Deluxe“ als Funkgerät (wie WSJT-X HRDTransceiver): Frequenz, Betriebsart und PTT gehen über
 HRD Rig Control (dxm_hrd.py), HRD behält den COM-Port. PTT über DTR/RTS an einem eigenen COM-Port
 schaltet wie in WSJT-X die Hamlib-Attrappe (Modell 1); Split am Gerät läuft über HRD wie „Fake It“.
+Band-Spektrum (Scope-Daten, z. B. IC-7300): rig_set_func(RIG_FUNC_SPECTRUM) schaltet die Ausgabe am Funkgerät ein,
+rig_set_spectrum_callback liefert die Zeilen. Hamlib läuft dabei im gewohnten Betrieb (ohne „async“): die Zeilen,
+die das Funkgerät schickt, liest Hamlib bei jeder Abfrage mit – deshalb wird bei eingeschaltetem Band-Spektrum
+alle 60 ms der REF-Pegel abgefragt. SPAN und REF gehen über rig_set_level (SPECTRUM_MODE/SPAN/REF).
 Alle Hamlib-Aufrufe laufen in einem eigenen Thread, damit die Oberfläche nie hängt.
 """
 import ctypes
@@ -45,6 +49,39 @@ RIG_LEVEL_ALC = 1 << 29
 RIG_LEVEL_STRENGTH = 1 << 30
 RIG_LEVEL_RFPOWER_METER = 1 << 32
 RIG_LEVEL_RFPOWER_METER_WATTS = 1 << 39
+# Band-Spektrum (Scope-Daten des Funkgeräts, rig.h ab Hamlib 4.2)
+RIG_FUNC_SPECTRUM = 1 << 43
+RIG_LEVEL_SPECTRUM_MODE = 1 << 40
+RIG_LEVEL_SPECTRUM_SPAN = 1 << 41
+RIG_LEVEL_SPECTRUM_SPEED = 1 << 44
+RIG_LEVEL_SPECTRUM_REF = 1 << 45
+RIG_SPECTRUM_MODE_CENTER, RIG_SPECTRUM_MODE_FIXED = 1, 2
+BAND_TAKT = 0.06                # s: so oft werden bei eingeschaltetem Band-Spektrum die Zeilen abgeholt
+BAND_HINWEIS = ("Vom Funkgerät kommt kein Spektrum. Am IC-7300: MENU → SET → Connectors → CI-V → „CI-V USB Port“ "
+                "auf „Unlink from [REMOTE]“ und „CI-V USB Baud Rate“ auf 115200 – und hier in den Einstellungen "
+                "(Funkgerät) dieselbe Baudrate.")
+BAND_HINWEIS_BAUD = BAND_HINWEIS + " (Eingestellt: %s Baud.)"
+KEIN_FUNK = "Kein Funkgerät verbunden – das Band-Spektrum kommt vom Funkgerät."
+KEIN_FUNK_EINGESTELLT = ("Kein Funkgerät eingestellt (Einstellungen → Funkgerät) – das Band-Spektrum kommt "
+                         "vom Funkgerät.")
+
+
+class _Wert(ctypes.Structure):
+    """value_t aus rig.h (Union aus int, float und Zeigern, 16 Byte) – als zwei 64-Bit-Werte, so wird sie unter
+    Windows und Linux genau wie die Union übergeben. float/int stehen in den ersten 4 Byte."""
+    _fields_ = [("a", ctypes.c_uint64), ("b", ctypes.c_uint64)]
+
+
+class _SpektrumZeile(ctypes.Structure):
+    """struct rig_spectrum_line aus rig.h."""
+    _fields_ = [("id", ctypes.c_int), ("lmin", ctypes.c_int), ("lmax", ctypes.c_int),
+                ("smin", ctypes.c_double), ("smax", ctypes.c_double), ("mode", ctypes.c_int),
+                ("center", ctypes.c_double), ("span", ctypes.c_double),
+                ("low", ctypes.c_double), ("high", ctypes.c_double),
+                ("n", ctypes.c_size_t), ("daten", ctypes.POINTER(ctypes.c_ubyte))]
+
+
+_SPEKTRUM_CB = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.POINTER(_SpektrumZeile), ctypes.c_void_p)
 
 KEINS = ("", "None")
 HRD = "Ham Radio Deluxe"
@@ -154,6 +191,23 @@ class Hamlib:
             L.rig_has_get_level.argtypes = [P, c.c_uint64]
         except AttributeError:
             pass
+        self.spektrum = False               # kann diese Hamlib das Band-Spektrum (ab 4.2)?
+        try:
+            L.rig_set_func.restype = c.c_int
+            L.rig_set_func.argtypes = [P, c.c_uint, c.c_uint64, c.c_int]
+            L.rig_has_set_func.restype = c.c_uint64
+            L.rig_has_set_func.argtypes = [P, c.c_uint64]
+            L.rig_set_level.restype = c.c_int
+            L.rig_set_level.argtypes = [P, c.c_uint, c.c_uint64, _Wert]
+            L.rig_set_spectrum_callback.restype = c.c_int
+            L.rig_set_spectrum_callback.argtypes = [P, _SPEKTRUM_CB, P]
+            self.spektrum = True
+        except AttributeError:
+            pass
+        try:
+            self.version = ctypes.string_at(ctypes.addressof(c.c_char.in_dll(L, "hamlib_version"))).decode("latin-1")
+        except Exception:
+            self.version = ""
         L.rigerror.restype = c.c_char_p
         L.rigerror.argtypes = [c.c_int]
         L.rig_set_debug(RIG_DEBUG_NONE)
@@ -163,8 +217,18 @@ class Hamlib:
             pass
 
     def fehler(self, code):
+        """Fehlertext zu einem Hamlib-Code – nur die Meldung selbst (rigerror hängt bei neueren Hamlib-Versionen
+        das ganze Debug-Protokoll davor, rigerror2 liefert die eine Zeile)."""
         try:
-            return (self.lib.rigerror(code) or b"").decode("latin-1").strip()
+            f = getattr(self.lib, "rigerror2", None)
+            if f is not None:
+                f.restype = ctypes.c_char_p
+                f.argtypes = [ctypes.c_int]
+                t = (f(code) or b"").decode("latin-1").strip()
+            else:
+                t = (self.lib.rigerror(code) or b"").decode("latin-1").strip()
+            zeilen = [z.strip() for z in t.splitlines() if z.strip()]
+            return zeilen[-1] if zeilen else "Fehler %d" % code
         except Exception:
             return "Fehler %d" % code
 
@@ -175,6 +239,12 @@ class Cat(QObject):
     status = pyqtSignal(bool, str)      # verbunden?, Text
     ptt_an = pyqtSignal(bool)
     messwerte = pyqtSignal(dict)        # S-Meter: {"s": dB über S9} bzw. beim Senden {"alc", "swr", "po"}
+    spektrum = pyqtSignal(object)       # Band-Spektrum: [(von Hz, bis Hz, Pegel 0 … 160 als bytes, Art, Stufen je dB)]
+    band_stand = pyqtSignal(bool, str)  # Band-Spektrum läuft?, sonst (oder als Hinweis) der Grund
+    ref_stand = pyqtSignal(float)       # REF-Pegel des Scopes am Funkgerät (dB)
+    band_rate = pyqtSignal(float, int)  # Zeilen je Sekunde vom Funkgerät, Scope-Tempo dort (0 SLOW, 1 MID, 2 FAST, -1 ?)
+    meldung = pyqtSignal(str)           # Hinweis für die Statuszeile
+    verbindung = pyqtSignal(bool, str)  # Funkgerät verbunden? Sonst der Grund – nach jedem Verbindungsversuch
 
     def __init__(self, c, log=print):
         super().__init__()
@@ -197,6 +267,22 @@ class Cat(QObject):
         self.f_tx = 0                   # Sendefrequenz bei Split (0 = wie Empfang)
         self._fake_rx = None            # Fake It: Empfangsfrequenz, solange die Sendefrequenz eingestellt ist
         self._split_an = False          # Rig-Split eingeschaltet?
+        self.modell = 0
+        # Band-Spektrum
+        self.band_wunsch = False        # soll laufen (die Oberfläche zeigt es gerade)
+        self.band_an = False            # Ausgabe am Funkgerät eingeschaltet
+        self._band_zeilen = []          # vom Rückruf gesammelt, noch nicht weitergegeben
+        self._band_cb = _SPEKTRUM_CB(self._band_zeile)
+        self._band_t = 0.0
+        self._band_seit = 0.0
+        self._band_naechste = 0.0
+        self._band_hinweis = False
+        self._band_ref = None
+        self._band_mit_ref = True
+        self._band_fehler = 0
+        self._band_stoerung = 0
+        self._status_text = ""          # zuletzt gemeldeter Stand (Grund, wenn das Öffnen scheitert)
+        self._versucht = False          # schon ein Verbindungsversuch abgeschlossen?
         self.thread = threading.Thread(target=self._schleife, daemon=True)
         self.thread.start()
 
@@ -231,10 +317,34 @@ class Cat(QObject):
     def neu_verbinden(self):
         self.q.put(("neu", None))
 
+    def band_spektrum(self, an):
+        """Band-Spektrum (Scope-Daten des Funkgeräts) ein- oder ausschalten."""
+        self.q.put(("band", bool(an)))
+
+    def band_spanne(self, hz):
+        """Breite des Band-Spektrums: ± hz um die Frequenz, 0 = feste Kanten des Funkgeräts (FIX)."""
+        self.q.put(("spanne", int(hz or 0)))
+
+    def band_ref(self, db):
+        """REF-Pegel des Scopes setzen (dB) oder lesen ("lesen"). Das Ergebnis kommt über ref_stand."""
+        self.q.put(("ref", db))
+
     def beenden(self):
         self.q.put(("ende", None))
 
     # ---------- Thread ----------
+    def _status(self, ok, text):
+        self._status_text = text
+        self.status.emit(ok, text)
+
+    def _verbindung_melden(self):
+        """Nach einem Verbindungsversuch: Steht die Verbindung? Der Wasserfall zeigt ohne Funkgerät statt des
+        Band-Spektrums so lange den Ton-Wasserfall – mit diesem Grund."""
+        self._versucht = True
+        self.verbindung.emit(self.verbunden, "" if self.verbunden else self._status_text)
+        if self.band_wunsch and not self.verbunden:
+            self.band_stand.emit(False, KEIN_FUNK if self.aktiv() else KEIN_FUNK_EINGESTELLT)
+
     def _setze_conf(self, name, wert):
         tok = self.h.lib.rig_token_lookup(self.rig, name.encode())
         if tok:
@@ -246,20 +356,20 @@ class Cat(QObject):
         self._schliessen()
         name = self.c.get("Rig") or "None"
         if name in KEINS:
-            self.status.emit(False, "Kein Funkgerät eingestellt")
+            self._status(False, "Kein Funkgerät eingestellt")
             return False
         if name == HRD:
             return self._oeffnen_hrd(name)
         modell = rig_modell(name)
         if not modell:
-            self.status.emit(False, "Funkgerät „%s“ unbekannt" % name)
+            self._status(False, "Funkgerät „%s“ unbekannt" % name)
             return False
         if not self._hamlib_laden():
             return False
         L = self.h.lib
         self.rig = L.rig_init(modell)
         if not self.rig:
-            self.status.emit(False, "Hamlib kennt Modell %d nicht" % modell)
+            self._status(False, "Hamlib kennt Modell %d nicht" % modell)
             return False
         c = self.c
         if modell in NETZ_MODELLE:                       # rigctld, FLRig: Adresse statt COM-Port
@@ -303,7 +413,11 @@ class Cat(QObject):
             self.rig = None
             ort = (c.get("CATNetworkPort") or NETZ_MODELLE[modell]) if modell in NETZ_MODELLE else c.get("CATSerialPort", "")
             hinweis = {2: "\nLäuft rigctld?", 4: "\nLäuft FLRig und ist das Funkgerät dort verbunden?"}.get(modell, "")
-            self.status.emit(False, "%s an %s: %s%s" % (name, ort, text, hinweis))
+            self._status(False, "%s an %s: %s%s" % (name, ort, text, hinweis))
+            meldung = "CAT: %s an %s nicht geöffnet: %s" % (name, ort, text)
+            if meldung != getattr(self, "_offen_fehler", None):     # alle 10 s ein neuer Versuch – nur einmal notieren
+                self._offen_fehler = meldung
+                self.log(meldung)
             return False
         # Betriebsart wie WS: Data/Pkt -> USB-D, sonst USB, keine Änderung bei "None"
         dm = c.get("DataMode", "data_mode_none")
@@ -320,8 +434,12 @@ class Cat(QObject):
                     self.kann |= lv
         except Exception:
             self.kann = 0
-        self.status.emit(True, "%s verbunden" % name)
+        self.modell = modell
+        self._status(True, "%s verbunden" % name)
+        self._offen_fehler = None
         self.log("CAT: %s (Modell %d) an %s geöffnet" % (name, modell, c.get("CATSerialPort", "")))
+        if self.band_wunsch:
+            self._band_schalten()
         return True
 
     def _hamlib_laden(self):
@@ -330,15 +448,15 @@ class Cat(QObject):
         pfad = hamlib_suchen()
         if not pfad:
             if os.name == "nt" and ctypes.sizeof(ctypes.c_void_p) != 8:
-                self.status.emit(False, "Hamlib nicht gefunden (die mitgelieferte braucht 64-Bit-Python)")
+                self._status(False, "Hamlib nicht gefunden (die mitgelieferte braucht 64-Bit-Python)")
             else:
-                self.status.emit(False, "Hamlib nicht gefunden (Ordner hamlib-win64 fehlt)")
+                self._status(False, "Hamlib nicht gefunden (Ordner hamlib-win64 fehlt)")
             return False
         try:
             self.h = Hamlib(pfad)
             self.log("CAT: Hamlib geladen: %s" % pfad)
         except OSError as e:
-            self.status.emit(False, "Hamlib lässt sich nicht laden: %s" % e)
+            self._status(False, "Hamlib lässt sich nicht laden: %s" % e)
             return False
         return True
 
@@ -350,13 +468,13 @@ class Cat(QObject):
         try:
             hrd = dxm_hrd.Hrd(c.get("CATNetworkPort") or "", log=self.log)
         except IOError as e:
-            self.status.emit(False, str(e))
+            self._status(False, str(e))
             return False
         try:
             hrd.oeffnen()
         except IOError as e:
             hrd.schliessen()
-            self.status.emit(False, str(e))
+            self._status(False, str(e))
             return False
         if art in ("PTT_method_DTR", "PTT_method_RTS") and not self._ptt_port_oeffnen(art):
             hrd.schliessen()
@@ -376,7 +494,7 @@ class Cat(QObject):
             self.log("CAT: HRD kennt für „%s“ keinen Knopf „TX“ – PTT bitte über VOX, DTR oder RTS" % hrd.radio_name)
         self.verbunden = True
         self.kann = 0                   # Messwerte (S-Meter, ALC, SWR) liefert HRD hier nicht
-        self.status.emit(True, "%s verbunden (%s)" % (name, hrd.radio_name))
+        self._status(True, "%s verbunden (%s)" % (name, hrd.radio_name))
         self.log("CAT: %s an %s:%d, Funkgerät „%s“" % (name, hrd.host, hrd.port, hrd.radio_name))
         return True
 
@@ -384,14 +502,14 @@ class Cat(QObject):
         """PTT über DTR/RTS an einem eigenen COM-Port, während HRD die Frequenz steuert (Hamlib-Attrappe)."""
         pp = self.c.get("PTTport", "")
         if not pp or pp in ("None", "CAT"):
-            self.status.emit(False, "PTT über DTR/RTS braucht einen eigenen COM-Port (Einstellungen → Funkgerät → Port)")
+            self._status(False, "PTT über DTR/RTS braucht einen eigenen COM-Port (Einstellungen → Funkgerät → Port)")
             return False
         if not self._hamlib_laden():
             return False
         L = self.h.lib
         self.rig = L.rig_init(RIG_MODEL_DUMMY)
         if not self.rig:
-            self.status.emit(False, "Hamlib kennt Modell %d nicht" % RIG_MODEL_DUMMY)
+            self._status(False, "Hamlib kennt Modell %d nicht" % RIG_MODEL_DUMMY)
             return False
         self._setze_conf("ptt_pathname", ("\\\\.\\" + pp) if os.name == "nt" and pp.upper().startswith("COM") else pp)
         self._setze_conf("ptt_type", "DTR" if art == "PTT_method_DTR" else "RTS")
@@ -400,7 +518,7 @@ class Cat(QObject):
             text = self.h.fehler(r)
             L.rig_cleanup(self.rig)
             self.rig = None
-            self.status.emit(False, "PTT-Port %s: %s" % (pp, text))
+            self._status(False, "PTT-Port %s: %s" % (pp, text))
             return False
         return True
 
@@ -418,6 +536,7 @@ class Cat(QObject):
             self._fake_rx = None
             self._split_an = False
         if self.rig and self.h:
+            self._band_aus()
             try:
                 self.h.lib.rig_set_ptt(self.rig, RIG_VFO_CURR, RIG_PTT_OFF)
                 if self._fake_rx is not None:          # Fake It: Empfangsfrequenz wiederherstellen
@@ -430,6 +549,185 @@ class Cat(QObject):
             self.h.lib.rig_cleanup(self.rig)
         self.rig = None
         self.verbunden = False
+        self.modell = 0
+
+    # ---------- Band-Spektrum ----------
+    def _band_zeile(self, _rig, z, _arg):
+        """Rückruf von Hamlib (in diesem Thread, während einer Abfrage): eine Zeile des Scopes merken."""
+        try:
+            z = z.contents
+            n = int(z.n)
+            if 20 <= n <= 4096 and z.daten and z.high > z.low:
+                daten = ctypes.string_at(z.daten, n)
+                lmax = int(z.lmax) or 160
+                spanne_db = float(z.smax - z.smin)
+                je_db = (lmax - int(z.lmin)) / spanne_db if spanne_db > 0 else 2.0
+                if lmax != 160:                     # auf 0 … 160 wie beim IC-7300
+                    daten = bytes(min(160, int(b * 160 / lmax)) for b in daten)
+                    je_db *= 160.0 / lmax
+                art = {RIG_SPECTRUM_MODE_CENTER: 0, RIG_SPECTRUM_MODE_FIXED: 1, 3: 2, 4: 3}.get(int(z.mode), 0)
+                self._band_zeilen.append((int(round(z.low)), int(round(z.high)), daten, art, je_db))
+                del self._band_zeilen[:-30]
+        except Exception:
+            pass
+        return 0
+
+    def _band_grund(self):
+        """Warum es hier kein Band-Spektrum gibt – oder "" (es geht)."""
+        if not self.verbunden:
+            return "Kein Funkgerät verbunden – das Band-Spektrum kommt vom Funkgerät."
+        if self.hrd is not None:
+            return "Über Ham Radio Deluxe gibt es das Band-Spektrum nicht (nur mit Hamlib direkt am COM-Port)."
+        if self.modell in NETZ_MODELLE:
+            return "Über FLRig oder rigctld gibt es das Band-Spektrum nicht (nur mit Hamlib direkt am COM-Port)."
+        if not self.h.spektrum:
+            return ("Diese Hamlib-Version (%s) kann kein Band-Spektrum – Einstellungen → Funkgerät → „Hamlib "
+                    "aktualisieren“."
+                    % (self.h.version or "zu alt"))
+        if not self.h.lib.rig_has_set_func(self.rig, RIG_FUNC_SPECTRUM):
+            return ("Das Funkgerät „%s“ liefert über Hamlib kein Band-Spektrum (das können z. B. IC-7300, IC-705, "
+                    "IC-9700 und IC-7610)." % (self.c.get("Rig") or ""))
+        return ""
+
+    def _band_schalten(self):
+        """Ausgabe der Scope-Daten so schalten, wie die Oberfläche es wünscht."""
+        if not self.band_wunsch:
+            if self.band_an:
+                self._band_aus()
+            self.band_stand.emit(False, "")
+            return
+        if self.band_an:
+            self.band_stand.emit(True, "")
+            return
+        grund = self._band_grund()
+        if grund:
+            self.band_stand.emit(False, grund)
+            return
+        L = self.h.lib
+        L.rig_set_spectrum_callback(self.rig, self._band_cb, None)
+        r = L.rig_set_func(self.rig, RIG_VFO_CURR, RIG_FUNC_SPECTRUM, 1)
+        if r != RIG_OK:
+            L.rig_set_spectrum_callback(self.rig, _SPEKTRUM_CB(), None)
+            self.log("CAT: Band-Spektrum vom Funkgerät abgelehnt (%s)" % self.h.fehler(r))
+            self.band_stand.emit(False, "Das Funkgerät gibt das Spektrum nicht aus (%s). Am IC-7300: MENU → SET → "
+                                        "Connectors → CI-V → „CI-V USB Port“ auf „Unlink from [REMOTE]“ und „CI-V USB "
+                                        "Baud Rate“ auf 115200 – hier in den Einstellungen dieselbe Baudrate."
+                                 % self.h.fehler(r))
+            return
+        self.band_an = True
+        self._band_zeilen = []
+        self._band_seit = time.time()
+        self._band_t = 0.0
+        self._band_hinweis = False
+        self._band_ref = None
+        self._band_mit_ref = True
+        self._band_fehler = 0
+        self._band_naechste = 0.0
+        self._band_mess = [time.time(), 0, 0]           # Beginn, Zeilen, Abfragen – fürs Protokoll
+        tempo = self._level(RIG_LEVEL_SPECTRUM_SPEED, False)
+        self._band_tempo = -1 if tempo is None else int(tempo)
+        self._band_kurz = [time.time(), 0]                  # die letzten 10 s: für die Anzeige im Bild
+        self.log("CAT: Band-Spektrum eingeschaltet (%s, %s Baud, Scope-Tempo am Funkgerät: %s)"
+                 % (self.h.version, self.c.get("CATSerialRate", "") or "19200",
+                    {0: "SLOW", 1: "MID", 2: "FAST"}.get(tempo, "?")))
+        self.band_stand.emit(True, "")
+
+    def _band_aus(self):
+        if not self.band_an or not (self.rig and self.h):
+            self.band_an = False
+            return
+        self.band_an = False
+        try:
+            self.h.lib.rig_set_func(self.rig, RIG_VFO_CURR, RIG_FUNC_SPECTRUM, 0)
+            self.h.lib.rig_set_spectrum_callback(self.rig, _SPEKTRUM_CB(), None)
+        except Exception:
+            pass
+        self._band_zeilen = []
+        self.log("CAT: Band-Spektrum ausgeschaltet")
+
+    def _band_abholen(self):
+        """Eine kurze Abfrage – Hamlib liest dabei die Scope-Zeilen mit, die inzwischen angekommen sind."""
+        self._band_naechste = time.time() + BAND_TAKT
+        if self._band_mit_ref:
+            v = self._level(RIG_LEVEL_SPECTRUM_REF, True)
+            if v is None:
+                self._band_fehler += 1
+                if self._band_fehler >= 3:
+                    self._band_mit_ref = False      # REF lässt sich nicht lesen: anders abholen
+                    self.log("CAT: REF des Band-Spektrums nicht lesbar – Zeilen über das S-Meter abholen")
+            else:
+                self._band_fehler = 0
+                if self._band_ref is None or abs(v - self._band_ref) >= 0.25:
+                    self._band_ref = v
+                    self.ref_stand.emit(float(v))
+        else:
+            f = ctypes.c_double(0)
+            if self.kann & RIG_LEVEL_STRENGTH:
+                self._level(RIG_LEVEL_STRENGTH, False)
+            else:
+                self.h.lib.rig_get_freq(self.rig, RIG_VFO_CURR, ctypes.byref(f))
+        jetzt = time.time()
+        kurz = getattr(self, "_band_kurz", None)
+        if kurz is not None:
+            kurz[1] += len(self._band_zeilen)
+            if jetzt - kurz[0] >= 10.0:
+                self.band_rate.emit(kurz[1] / (jetzt - kurz[0]), getattr(self, "_band_tempo", -1))
+                self._band_kurz = [jetzt, 0]
+        mess = getattr(self, "_band_mess", None)
+        if mess is not None:
+            mess[1] += len(self._band_zeilen)
+            mess[2] += 1
+            if jetzt - mess[0] >= 60.0:
+                self.log("CAT: Band-Spektrum: %.1f Zeilen/s vom Funkgerät (%d Abfragen in %.0f s)"
+                         % (mess[1] / (jetzt - mess[0]), mess[2], jetzt - mess[0]))
+                self._band_mess = [jetzt, 0, 0]
+        if self._band_zeilen:
+            zeilen, self._band_zeilen = self._band_zeilen, []
+            self._band_t = jetzt
+            self._band_stoerung = 0
+            if self._band_hinweis:
+                self._band_hinweis = False
+                self.band_stand.emit(True, "")
+            self.spektrum.emit(zeilen)
+        elif not self._band_hinweis and jetzt - max(self._band_t, self._band_seit) > 4.0:
+            self._band_hinweis = True
+            rate = str(self.c.get("CATSerialRate", "") or "19200")
+            self.band_stand.emit(True, BAND_HINWEIS if rate == "115200" else BAND_HINWEIS_BAUD % rate)
+
+    def _band_spanne_setzen(self, hz):
+        grund = self._band_grund()
+        if grund:
+            self.meldung.emit(grund)
+            return
+        L = self.h.lib
+        w = _Wert()
+        ctypes.c_int.from_buffer(w).value = RIG_SPECTRUM_MODE_FIXED if not hz else RIG_SPECTRUM_MODE_CENTER
+        r = L.rig_set_level(self.rig, RIG_VFO_CURR, RIG_LEVEL_SPECTRUM_MODE, w)
+        if r == RIG_OK and hz:
+            w = _Wert()
+            ctypes.c_int.from_buffer(w).value = int(hz) * 2          # Hamlib: ganze Breite, das Funkgerät: ±
+            r = L.rig_set_level(self.rig, RIG_VFO_CURR, RIG_LEVEL_SPECTRUM_SPAN, w)
+        if r == RIG_OK:
+            self.log("CAT: Band-Spektrum %s" % ("feste Kanten (FIX)" if not hz else "± %g kHz" % (hz / 1000.0)))
+        else:
+            self.meldung.emit("Das Funkgerät hat die Breite des Band-Spektrums nicht angenommen (%s)." % self.h.fehler(r))
+
+    def _band_ref_setzen(self, db):
+        grund = self._band_grund()
+        if grund:
+            self.meldung.emit(grund)
+            return
+        if db != "lesen":
+            v = max(-20.0, min(20.0, round(float(db) * 2.0) / 2.0))
+            w = _Wert()
+            ctypes.c_float.from_buffer(w).value = v
+            r = self.h.lib.rig_set_level(self.rig, RIG_VFO_CURR, RIG_LEVEL_SPECTRUM_REF, w)
+            if r != RIG_OK:
+                self.meldung.emit("Das Funkgerät hat den REF-Pegel nicht angenommen (%s)." % self.h.fehler(r))
+        v = self._level(RIG_LEVEL_SPECTRUM_REF, True)
+        if v is not None:
+            self._band_ref = v
+            self.ref_stand.emit(float(v))
 
     def _split_vor_senden(self):
         """Split wie WSJT-X: Fake It stellt die Sendefrequenz ein, Rig schaltet Split mit VFO B."""
@@ -540,7 +838,7 @@ class Cat(QObject):
         fehlversuche = 0
         while self.laeuft:
             try:
-                art, wert = self.q.get(timeout=0.2)
+                art, wert = self.q.get(timeout=0.04 if self.band_an else 0.2)
             except queue.Empty:
                 art, wert = None, None
             try:
@@ -549,7 +847,26 @@ class Cat(QObject):
                     return
                 if art == "neu":
                     self._oeffnen()
+                    self._verbindung_melden()
                     naechste = 0
+                    continue
+                if art == "band":
+                    self.band_wunsch = bool(wert)
+                    if self.verbunden or not wert:
+                        self._band_schalten()
+                    elif not self.aktiv():
+                        self.band_stand.emit(False, KEIN_FUNK_EINGESTELLT)
+                    elif self._versucht:
+                        self.band_stand.emit(False, KEIN_FUNK)
+                    # sonst läuft der erste Verbindungsversuch gleich an – das Ergebnis kommt danach
+                    continue
+                if art in ("spanne", "ref"):
+                    if not self.verbunden:
+                        self.meldung.emit(KEIN_FUNK)
+                    elif art == "spanne":
+                        self._band_spanne_setzen(wert)
+                    else:
+                        self._band_ref_setzen(wert)
                     continue
                 if not self.verbunden:
                     if art == "ptt" and self._ptt_art() == "PTT_method_VOX":
@@ -558,7 +875,10 @@ class Cat(QObject):
                         if not self._oeffnen():
                             fehlversuche += 1
                             naechste = time.time() + 10
+                        self._verbindung_melden()
                     continue
+                if self.band_an and time.time() >= self._band_naechste:
+                    self._band_abholen()
                 if art == "freq":
                     self._freq_setzen(wert)
                     self.f_ist = wert
@@ -592,6 +912,17 @@ class Cat(QObject):
                 fehlversuche = 0
             except IOError as e:
                 self.log("CAT-Fehler: %s" % e)
-                self.status.emit(False, "CAT-Fehler: %s" % e)
+                self._status(False, "CAT-Fehler: %s" % e)
+                band = self.band_an
                 self._schliessen()
                 naechste = time.time() + 3
+                if band and self.band_wunsch:
+                    # kommt die Verbindung mit eingeschaltetem Band-Spektrum zweimal durcheinander: ohne weiter
+                    self._band_stoerung += 1
+                    if self._band_stoerung >= 2:
+                        self.band_wunsch = False
+                        self.log("CAT: Band-Spektrum ausgeschaltet – die Verbindung kam damit zweimal durcheinander")
+                        self.band_stand.emit(False, "Das Band-Spektrum wurde ausgeschaltet: mit den Scope-Daten kam die "
+                                                    "CAT-Verbindung durcheinander (%s). Einstellungen → "
+                                                    "Funkgerät → „Hamlib aktualisieren“, dann TON und wieder BAND."
+                                             % (self.h.version if self.h else "?"))

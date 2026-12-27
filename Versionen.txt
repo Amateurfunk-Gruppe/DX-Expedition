@@ -3,6 +3,232 @@ WSJT-X DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.3.161  (27.12.2026 20:10)
+  - Nach einem bestätigten QSO wurde weiter RR73 bzw. 73 gesendet. Behoben:
+      · 73 (Tx 5) und der Gruß gehen je QSO genau einmal hinaus. Bisher wurde das 73 in jeder Periode
+        wiederholt, bis der Tx-Wächter abschaltete, wenn „Tx nach 73 deaktivieren“ (Einstellungen →
+        Allgemein) aus war – und unabhängig von dieser Einstellung, solange die Rückfrage zum Logbuch
+        offen stand.
+      · RR73 (Tx 4) geht einmal hinaus. Ein weiteres Mal nur, wenn die Gegenstation danach ihren Rapport
+        wiederholt – dann hat sie das RR73 nicht gehört. Bisher ging es immer zweimal hinaus, weil die
+        Antwort der Gegenstation erst einige Sekunden nach Periodenbeginn dekodiert ist. Jetzt wartet das
+        Programm nach dem RR73 auf diese Dekodierung, ohne zu senden, und entscheidet dann. Kommt sie so
+        spät, dass eine Sendung am Anfang stark abgeschnitten wäre, geht das wiederholte RR73 vollständig
+        in der nächsten eigenen Periode hinaus.
+      · RRR (statt RR73, Doppelklick auf Tx 4) wartet weiter auf das 73 der Gegenstation, wird aber nur so
+        oft gesendet, wie unter „QSO aufgeben“ eingestellt ist (ab Werk 3-mal). Dann kommt das QSO ins
+        Logbuch und der Ablauf endet. Bisher lief RRR weiter bis zum Tx-Wächter. Kommt das 73, während RRR
+        schon wieder läuft, wird diese Sendung sofort beendet.
+      · Wiederholt die Gegenstation ihr RR73 oder 73 nach dem Ende des QSOs, löst das nichts mehr aus.
+      · Tx 4 von Hand gewählt oder Tx wieder eingeschaltet: RR73 geht noch einmal hinaus.
+  - Nach dem QSO: Mit „Tx nach 73 deaktivieren“ ist wie bisher Tx aus. Ohne diese Einstellung geht es mit CQ
+    weiter, wenn das QSO mit dem eigenen CQ begann (auch bei von Hand gewähltem Anrufer) oder wenn auf der
+    Warteliste jemand steht. Hat man die Station selbst angerufen, ist nach dem QSO immer Tx aus; bisher
+    begann das Programm in diesem Fall teils von selbst, CQ zu rufen.
+
+v1.3.160  (23.12.2026 15:53)
+  - Einstellungen → Allgemein: Die Knöpfe „Schriftart...“ und „Schriftart für dekodierten Text...“ waren ohne
+    Funktion. Jetzt öffnen sie die Schriftauswahl. Auf dem Knopf steht, welche Schrift gewählt ist. Übernommen
+    wird mit OK – sofort, ohne Neustart – und die Wahl bleibt gespeichert:
+      · Schriftart: Menüs, Reiter, Knöpfe und Beschriftungen des ganzen Programms.
+      · Schriftart für dekodierten Text: die Fenster Bandaktivität und Rx-Frequenz samt Spaltenköpfen, auch
+        die schon vorhandenen Zeilen. Zur Wahl stehen wie in WSJT-X nur Schriften mit fester Zeichenbreite,
+        damit die Spalten untereinander stehen.
+    Hinweis: Eine deutlich größere Programmschrift braucht mehr Platz – bei schmalem Fenster werden
+    Beschriftungen im Bedienteil dann abgeschnitten.
+  - Einstellung „Doppelklick auf eine Zeile übernimmt die Station“ (Einstellungen → DX Expedition): Der
+    Doppelklick wirkte nur im Fenster Rx-Frequenz und dort doppelt, in der Bandaktivität tat er nichts. Jetzt
+    übernimmt er in beiden Fenstern je einmal.
+  - Das Einstellungsfenster wird nach dem Schließen freigegeben. Bisher blieb jedes einmal geöffnete Fenster
+    im Hintergrund bestehen; dadurch wurde das Umschalten Hell/Dunkel mit jedem Öffnen der Einstellungen
+    langsamer.
+
+v1.3.159  (23.12.2026 15:20)
+  - Wasserfall im neuen Look mit der Ansicht BAND, aber kein Funkgerät verbunden (z. B. weil der COM-Port von
+    einem anderen Programm belegt ist): Bisher stand dann nur eine dunkle Fläche mit einer kleinen Zeile da –
+    nach dem Einschalten unter Ansicht → Wasserfall sah es aus, als käme nichts. Jetzt läuft so lange der
+    Ton-Wasserfall, und oben steht in Gelb der Grund, z. B. „Kein Funkgerät verbunden (Icom IC-7300 an COM5:
+    Access denied) – statt BAND läuft so lange der Ton-Wasserfall.“ Die Wahl BAND bleibt bestehen: Sobald das
+    Funkgerät verbunden ist (das Programm versucht es alle 10 Sekunden), erscheint das Band-Spektrum von
+    selbst. Der Knopf TON macht den Ton-Wasserfall dauerhaft.
+  - Beim Programmstart wartet der Wasserfall den ersten Verbindungsversuch ab, bevor er „Kein Funkgerät
+    verbunden“ meldet.
+  - Ansicht → „Wasserfall im neuen Look“: Ist der Wasserfall aus oder eingeklappt, wird er beim Anklicken
+    auch gezeigt (bisher änderte der Punkt nur das Aussehen – bei ausgeschaltetem Wasserfall war nichts zu
+    sehen).
+  - Protokoll: Lässt sich der Anschluss des Funkgeräts nicht öffnen, steht der Grund jetzt in der Datei
+    DX-Expedition.log (einmal je Grund, nicht bei jedem neuen Versuch).
+
+v1.3.158  (23.12.2026 14:36)
+  - Leiste unter Bandaktivität / Rx-Frequenz lässt sich wieder immer verschieben (in 1.3.157 stand sie bei
+    ausgeschaltetem Wasserfall fest). Steht kein Wasserfall in der Mitte – er ist aus oder an einem anderen
+    Platz –, verschiebt sie nur die Unterkante der Listen: Das Bedienteil rückt direkt unter der Leiste mit
+    hoch, es erscheint kein Wasserfall und keine Fläche, der Platz bleibt ganz unten im Fenster frei. Wieder
+    herunterschieben stellt die volle Höhe her. Die Stellung bleibt gemerkt; auf den anderen Reitern (Karte,
+    Logbuch …) gilt immer die ganze Höhe.
+  - Die Leiste schaltet den Wasserfall nicht mehr ein und holt ihn auch nicht mehr aus dem eigenen Fenster
+    oder von oben/unten in die Mitte. Nur wenn er in der Mitte eingeklappt ist (ganz nach unten geschoben),
+    zeigt Hochziehen ihn wieder; dann trägt die Leiste die kleinen Pfeile.
+  - Wird der Wasserfall in der Mitte eingeschaltet, während die Leiste hochgeschoben ist, steht er genau in
+    diesem Platz und das Bedienteil sitzt wieder unten. Beim Andocken oben oder unten rückt das Bedienteil
+    ebenfalls wieder nach unten.
+  - Versionen.txt: Uhrzeiten der Versionen 1.3.144 und 1.3.146 bis 1.3.157 berichtigt (sie gingen vor).
+
+v1.3.157  (23.12.2026 13:55)
+  - Leiste unter Bandaktivität / Rx-Frequenz bei ausgeschaltetem Wasserfall (Kreuz oder Ansicht → Wasserfall
+    ohne Haken): Sie steht da, lässt sich aber nicht verschieben – es erscheint weder der Wasserfall noch eine
+    leere Fläche (die dunkle Fläche aus 1.3.156 ist wieder heraus). Die kleinen Pfeile fehlen dann, der
+    Mauszeiger bleibt normal. Ist der Wasserfall an, zieht die Leiste ihn wie bisher hoch.
+
+v1.3.156  (23.12.2026 13:02)
+  - Linie unter Bandaktivität / Rx-Frequenz: Ist der Wasserfall ausgeschaltet (Kreuz oder Ansicht → Wasserfall
+    ohne Haken), bleibt er beim Hochziehen aus. Die Listen werden kleiner, darunter steht eine freie Fläche mit
+    dem Hinweis „Wasserfall ist aus. Einschalten: Ansicht → Wasserfall“. Ganz nach unten geschoben ist die
+    Fläche wieder zu. Schaltest du den Wasserfall ein, während die Fläche offen ist, steht er genau dort.
+  - Ist der Wasserfall eingeschaltet, bleibt alles wie in 1.3.155: hochziehen zeigt ihn, ganz nach unten klappt
+    ihn ein. Die Linie steht immer da.
+
+v1.3.155  (23.12.2026 12:53)
+  - Die Linie unter Bandaktivität / Rx-Frequenz steht wieder immer da, sobald in der Mitte kein Wasserfall zu
+    sehen ist – auch wenn er ausgeschaltet ist (in 1.3.154 verschwand sie dann). Hochziehen zeigt ihn in der
+    Mitte und schaltet ihn ein, der Haken bei Ansicht → Wasserfall geht mit. Kreuz oder Menü schalten ihn
+    aus, ganz nach unten geschoben klappt er ein (bleibt an) – in beiden Fällen bleibt die Linie stehen.
+
+v1.3.154  (23.12.2026 12:48)
+  - Wasserfall aus heißt jetzt wirklich aus: Mit dem Kreuz oder Ansicht → Wasserfall ausgeschaltet, steht
+    unter den Reitern keine Leiste mehr – hochziehen holte ihn bisher wieder zurück.
+  - Den Griff über dem Wasserfall in der Mitte ganz nach unten schieben klappt ihn nur ein: Er bleibt an
+    (Haken bei Ansicht → Wasserfall), unter den Reitern steht die Leiste zum Hochziehen. Das bleibt auch
+    nach dem Neustart so. Wieder an nach dem Ausschalten: Ansicht → Wasserfall.
+
+v1.3.153  (23.12.2026 12:42)
+  - Menü Ansicht → Wasserfall: jetzt ein Haken zum Ein- und Ausschalten. Haken setzen zeigt den Wasserfall
+    am gewählten Platz (Fenster, oben, Mitte, unten), Haken weg schaltet ihn aus. Bisher konnte der Eintrag
+    ihn nur öffnen; ausschalten ging nur über Wasserfall-Platz → „Wasserfall ausblenden“. Der Haken zeigt
+    immer den echten Stand, auch nach dem Schließen mit dem Kreuz oder nach dem Hochziehen der Leiste.
+
+v1.3.152  (23.12.2026 12:36)
+  - Wasserfall aus WSJT-X (Original): links derselbe Regler wie im neuen Look. Der gelbe Griff sitzt auf der
+    Grenze zwischen Wasserfall und Spektrum und stellt „Spec %“ ein (10 … 90 %): nach oben ziehen gibt dem
+    Spektrum mehr Höhe, dann werden starke Signale nicht mehr oben abgeschnitten. Klick auf die Schiene,
+    Mausrad (± 5 %), Doppelklick: 30 %. Der Wert unten bei „Spec %“ geht mit und bleibt gespeichert,
+    auch im großen Fenster (GROSS).
+  - Zeitangaben links im Original rücken neben den Regler.
+
+v1.3.151  (23.12.2026 12:29)
+  - Wasserfall aus WSJT-X (Original): oben im Bild zwischen FARBE und GROSS jetzt der Knopf NEUER LOOK – zurück
+    zum neuen Look auch dann, wenn die Einstellzeile unten ausgeblendet ist (dort saß der Knopf „Neuer Look“
+    bisher allein). Funktioniert auch aus dem großen Fenster heraus. Hinweis am Knopf ORIGINAL angepasst.
+
+v1.3.150  (23.12.2026 12:23)
+  - Hauptfenster: Steht kein Wasserfall in der Mitte, sitzt zwischen Bandaktivität / Rx-Frequenz und den
+    Bandknöpfen eine Leiste mit Griffpunkten und kleinen Pfeilen nach oben. Nach oben ziehen holt den Wasserfall
+    in die Mitte, so hoch, wie gezogen wird (auch aus dem eigenen Fenster oder von oben/unten angedockt).
+    Danach ist die Leiste der Griff über dem Wasserfall: ziehen macht ihn größer oder kleiner, ganz nach unten
+    geschoben verschwindet er wieder und die Leiste steht wieder da. Die Höhe bleibt gemerkt.
+    Wie bisher nur auf dem Reiter Bandaktivität / Rx-Frequenz.
+
+v1.3.149  (23.12.2026 12:15)
+  - Wasserfall im neuen Look (TON und BAND): links ein Regler für die gelbe Linie, also die Grenze zwischen
+    Spektrum und Wasserfall. Der gelbe Griff sitzt immer auf Höhe der Linie: ziehen, auf die Schiene klicken
+    oder Mausrad (nach oben mehr Wasserfall, nach unten mehr Spektrum), Doppelklick stellt die Grundeinstellung
+    wieder her. NORMAL und 3D merken sich ihre Höhe getrennt, auch nach dem Neustart; im großen Fenster gilt
+    derselbe Anteil. Unten bleibt immer etwas Wasserfall stehen.
+  - Zeitangaben links im Wasserfall und die dB-Zahlen im 3D rücken ein Stück nach rechts, neben den Regler.
+
+v1.3.148  (23.12.2026 12:10)
+  - Wasserfall aus WSJT-X (Original) mit denselben Knöpfen wie der neue Look – sie bedienen die Einstellungen,
+    die das Original schon hat, gerechnet wird wie bisher:
+    · REF oben links: Helligkeit des Wasserfalls und Höhe des Spektrums gemeinsam (Regler „Zero“ und
+      „Zero“ des Spektrums). AUTO = 0 dB, Menü mit Schieberegler in 0,5-dB-Schritten (± 7 dB) und festen
+      Werten, Mausrad ± 0,5 dB. Wird unten am Regler verstellt, zeigt der Knopf den Wert mit.
+    · FARBE: alle Paletten aus WSJT-X mit ihrem Farbverlauf, dazu „Eigene Farben anpassen …“.
+    · GROSS: der Wasserfall in einem eigenen großen Fenster (F11 Vollbild), hier steht so lange ein Hinweis
+      (Klick holt ihn zurück). Er rechnet im großen Fenster weiter.
+    · SPAN unten rechts: 0 bis 2,5 / 3 / 3,5 / 4 / 5 kHz oder vergrößert ± 1000 / 500 / 250 Hz um die
+      Rx-Frequenz (das Bild folgt der Rx-Frequenz; Start und Bis in den Einstellungen bleiben unverändert).
+    · TEMPO unten rechts: langsam / mittel / schnell (N Avg 5 / 2 / 1).
+  - Der Nullpunkt des Spektrums („Zero“ unten) bleibt jetzt gespeichert.
+
+v1.3.147  (23.12.2026 12:07)
+  - 3D (Ton und Band) zeigt jetzt die echte Amplitude, genau wie die Kurve (NORMAL). Bisher entstanden die Berge
+    aus den Farben des Wasserfalls, die bei +20 dB enden – ein starkes Signal (z. B. das eigene beim Senden)
+    wurde oben flach abgeschnitten und stand als Klotz da. Jetzt steht es als Glocke in seiner wahren Form, die
+    Höhe ist linear in dB, die Skala links geht bis zum stärksten Signal (wächst sofort mit, geht langsam
+    zurück) und schwache Signale bleiben im richtigen Verhältnis.
+  - Band-Spektrum: unten links steht, wie viele Zeilen je Sekunde wirklich vom Funkgerät kommen. Steht das
+    Scope am Funkgerät auf MID oder FAST und kommen trotzdem weniger als 3 je Sekunde an, erscheint oben im Bild
+    ein gelber Hinweis: am IC-7300 „CI-V USB Echo Back“ auf OFF stellen. Mit Echo verliert Hamlib zwei Drittel
+    der Zeilen (nachgemessen: ohne Echo kommen alle an, mit Echo 28 bis 39 %).
+  - Band-Wasserfall scharf gezeichnet wie in der CW-Konsole (die 475 Punkte vom Funkgerät nicht verwischt).
+
+v1.3.146  (23.12.2026 11:59)
+  - 3D (Ton und Band): Die Fläche ist nicht mehr glatt. Das Rauschen steht als feines Relief darauf (kleine
+    Hügel und Mulden, vom Licht schattiert), die Signale ragen als Grate heraus. Ihre Farbe richtet sich weiter
+    nur nach den Signalen.
+  - 3D wieder mit vielen schmalen Zeilen: Band 160 wie in der CW-Konsole, Ton 120. In 1.3.145 waren es nur
+    die letzten 12 Sekunden – bei den etwa 3 Zeilen je Sekunde vom IC-7300 gut 30 breite Streifen, deshalb
+    sah die Fläche glatt aus und die Signale wie runde Hügel.
+
+v1.3.145  (23.12.2026 11:20)
+  - Neuer Wasserfall in hoher Qualität (Ton):
+    · Jede Zeile misst ihren Rauschboden selbst, über die Breite in Abschnitten von 150 Hz (wie „Abflachen“ in
+      WSJT-X). Keine hellen oder dunklen Streifen mehr nach dem Senden oder wenn das Band lauter wird, keine
+      dunklen Ränder vom Filter des Funkgeräts.
+    · Je Zeile werden mehrere FFTs gemittelt (alle 50 ms eine) – das Rauschen ist ruhig und gleichmäßig.
+    · Farben: das Rauschen liegt dunkel, jedes dB darüber 8 Farbstufen – die Signale leuchten heraus.
+    · 1536 Bildpunkte über die Breite (vorher 1000), weich gezeichnet beim Vergrößern (keine Klötzchen).
+    · REF ist im Ton nur noch die Helligkeit (± dB), nie mehr ein festgehaltener Rauschboden. Bisher konnte ein
+      fester REF-Wert, eingestellt während einer Sendepause, das ganze Bild orange übersteuern.
+    · Immer mindestens drei Perioden (48 s) zu sehen, auch wenn der Wasserfall niedrig ist – mit den
+      Rufzeichen, Fahnen und Ländern. In 3D stehen die Rufzeichen der letzten Periode zusätzlich über den Graten.
+    · Die Kurve (NORMAL) ist ruhiger.
+  - 3D wieder schräg wie vorher (perspektivisch). Neu: die neueste Zeile steht vorn, direkt über der neuesten
+    Zeile des Wasserfalls, und der Wasserfall beginnt sofort – auch im Band-Spektrum. Bisher stand der
+    Band-Wasserfall beim IC-7300 etwa 80 Sekunden leer, bis die Zeilen durch das 3D gelaufen waren.
+  - Band-Spektrum: der FT8-Bereich (orange Leiste) steht immer in der Mitte (bei SPAN ± …; das Bild wird um
+    die Mitte des FT8-Bereichs ausgeschnitten). Bei FIX bleiben die festen Kanten des Funkgeräts.
+  - Band-Spektrum: liefert das Funkgerät langsamer, als das Bild läuft, gehen die Zeilen weich ineinander über
+    (keine Treppen). Es geht keine Zeile mehr verloren. Im Protokoll steht jede Minute, wie viele Zeilen je
+    Sekunde vom Funkgerät kommen, und beim Einschalten das Scope-Tempo am Funkgerät (SLOW/MID/FAST).
+  - REF in kleineren Stufen: im Menü ein Schieberegler in Schritten von 0,5 dB (auch Pfeiltasten), dazu die
+    Werte ±1, ±2, ±5 und ±10 dB. Das Mausrad auf dem Knopf REF geht weiter in 0,5-dB-Schritten.
+
+v1.3.144  (23.12.2026 10:34)
+  - Neuer Wasserfall, Knopf FARBE: Die Auswahl ist jetzt groß und gut lesbar. Jede Palette zeigt ihren
+    Farbverlauf als breiten Streifen (160 × 20 Punkte, bisher nur ein winziger Strich), daneben der Name in
+    10 pt; die gewählte steht fett mit grünem Haken. Das Menü ist dunkel wie der Wasserfall, die Zeile unter
+    der Maus wird hell. Ebenso die Paletten aus WSJT-X (Untermenü) und die Farbe der Kurve (Farbfelder).
+  - Das Menü von REF hat denselben Stil und dieselbe Schriftgröße.
+  - 3D (Ton und Band): Die Seitenkanten laufen jetzt gerade nach hinten statt schräg zusammen. Die Fläche
+    füllt auch hinten die ganze Breite, links und rechts bleibt kein leeres Dreieck, und jeder Grat steht
+    genau über seiner Frequenz in der Skala und im Wasserfall. Nach hinten werden die Zeilen weiterhin
+    niedriger und rücken zum Horizont zusammen.
+
+v1.3.143  (23.12.2026 10:25)
+  - Wasserfall im neuen Look, aufgebaut wie das Panorama der CW-Konsole: oben das Spektrum, darunter Skala und
+    Wasserfall. Ab Werk eingeschaltet. Der Wasserfall aus WSJT-X bleibt erhalten: Knopf ORIGINAL schaltet
+    zurück, Knopf „Neuer Look“ im WSJT-X-Wasserfall oder Menü Ansicht → „Wasserfall im neuen Look“ wieder her.
+  - Knöpfe im Bild: REF (AUTO hält den Rauschboden immer gleich hell, oder ein fester Wert ±; Mausrad
+    ±0,5 dB), NORMAL/3D (Kurve oder räumliches Spektrum), FARBE (zehn Paletten wie in der CW-Konsole, dazu
+    alle Paletten aus WSJT-X und die Farbe der Kurve), unten TEMPO (langsam, mittel, schnell) und BIS (wie weit
+    der Wasserfall reicht, 2,5 bis 5 kHz – gilt auch im WSJT-X-Wasserfall). Alles bleibt gespeichert.
+  - TON: der Ton aus der Soundkarte mit den FT8-Signalen. Rx grün, Tx rot, Rufzeichen mit Fahne und Land,
+    Periodenlinien mit Uhrzeit und Band. Klick: Rx, Umschalt-, Strg- oder Rechtsklick: Tx, Doppelklick auf
+    ein Rufzeichen beginnt das QSO. In 3D steht die neueste Zeile vorn, der Wasserfall darunter beginnt sofort
+    (kein Warten, bis die Zeilen durch das räumliche Bild gelaufen sind). Der Knopf „Frei“ misst auch hier.
+  - BAND: das Band-Spektrum vom Funkgerät (IC-7300, IC-705, IC-9700, IC-7610 über Hamlib) wie auf dessen
+    Bildschirm. SPAN ± 2,5 kHz bis ± 500 kHz oder FIX wird am Funkgerät eingestellt, TEMPO auch „wie das
+    Gerät“, REF stellt den REF-Pegel am Funkgerät ein (AUTO wie in der CW-Konsole). Die orange Leiste zeigt,
+    was der Ton-Wasserfall gerade sieht, dazu Rx/Tx und die Marke des Funkgeräts. Klick auf ein Signal stimmt
+    das Funkgerät so ab, dass das Signal auf der Rx-Frequenz liegt (Umschalt+Klick: genau dorthin), das
+    Mausrad stimmt ab. Die Scope-Daten laufen nur, solange BAND zu sehen ist.
+    Am IC-7300 dafür: MENU → SET → Connectors → CI-V → „CI-V USB Port“ auf „Unlink from [REMOTE]“ und
+    „CI-V USB Baud Rate“ auf 115200, in den Einstellungen dieselbe Baudrate. Kommt nichts an, steht das im Bild.
+  - GROSS: das gezeigte Bild in einem eigenen großen Fenster (auch auf dem zweiten Bildschirm, F11 Vollbild).
+    Mit BAND bleibt hier der Ton-Wasserfall stehen. Fenster schließen: zurück.
+  - CAT: Fehlermeldungen von Hamlib zeigen nur noch die Meldung selbst, nicht das ganze Hamlib-Protokoll.
+
 v1.3.142  (22.12.2026 11:33)
   - Karte: Funkwetter unten links – das Bild „Solar-Terrestrial Data“ von N0NBH (hamqsl.com) mit Sonnenflux,
     Sonnenflecken, A- und K-Index und den Bandbedingungen für Tag und Nacht. Steht über der Legende

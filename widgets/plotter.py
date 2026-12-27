@@ -59,6 +59,7 @@ class CPlotter(QFrame):
         self.calls = []           # (t_ms, freq, call, kat, land, fahne)
         self._schilder = []       # (QRect, call, freq) – zuletzt gezeichnete Rufzeichen, zum Anklicken
         self.zeitstempel = 2      # 0 aus, 1 links, 2 rechts
+        self.links_frei = 0       # links steht der Regler für Spec % – Zeitangaben daneben
         self.band = ""
         self.rufzeichen_an = True
         self.land_an = True       # Fahne und Land im Rufzeichen-Schild
@@ -301,7 +302,7 @@ class CPlotter(QFrame):
                 continue
             text = _t.strftime("%H:%M:%S", _t.gmtime(t / 1000)) + ("   " + self.band if self.band else "")
             b = fm.horizontalAdvance(text) + 8
-            x = 6 if self.zeitstempel == 1 else self.width() - b - 6
+            x = 6 + self.links_frei if self.zeitstempel == 1 else self.width() - b - 6
             yy = self.SCALE_H + y + 14
             if yy > self.SCALE_H + hw:
                 continue

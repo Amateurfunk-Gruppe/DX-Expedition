@@ -924,6 +924,8 @@ class SendeSteuerung:
             self._rufe = ("", 0)                # neuer Anlauf: Anrufe neu zählen
         if n != 6:
             self._cq_mal = 0                    # QSO läuft: CQ danach neu zählen
+            if getattr(self, "qso", None):
+                self.qso.pop("ende", None)      # neuer Schritt im QSO: es gilt nicht mehr als beendet
         self.ntx = n
         if n in (1, 6) and self.qso:
             for k in ("rpt_raus", "rpt_mal", "rpt_art"):
@@ -959,6 +961,9 @@ class SendeSteuerung:
         except Exception:
             pass
         q = self.qso or {}
+        if n == 4:
+            self._rr73_mal = 0                  # von Hand gewählt: RR73 geht noch einmal hinaus
+            q.pop("rrr_mal", None)
         if n == 2 and dx and q.get("call") == dx and q.get("rst_rcvd"):
             self.status("%s hat dir schon den Rapport %s geschickt. Als Nächstes ist Tx3 üblich (R + dein Rapport)."
                         % (dx, q["rst_rcvd"]), 15000)
@@ -972,6 +977,9 @@ class SendeSteuerung:
         self._naechste(n)
         if n in (1, 2):
             self._qso_beginnen()
+        if n == 4:
+            self._rr73_mal = 0                  # Knopf „Tx 4“: RR73 geht noch einmal hinaus
+            (self.qso or {}).pop("rrr_mal", None)
         if self.sender.laeuft() and not self.tuneButton.isChecked():
             self._tx_neu = True          # laufende Aussendung abbrechen und neu starten
             self.sender.anhalten()
@@ -1124,11 +1132,70 @@ class SendeSteuerung:
         except Exception as e:
             self.status("Meldung: %s" % e)
 
+    def _qso_ende(self):
+        """Das QSO ist zu Ende: CQ (Tx6) vorwählen. Weiter gesendet wird nur, wenn „Tx nach 73 deaktivieren“
+        (Einstellungen → Allgemein) aus ist UND das QSO als Antwort auf mein CQ begann – dann geht es gleich mit
+        CQ weiter – oder wenn auf der Warteliste jemand steht, der mich gerufen hat (er ist der Nächste). Habe ich
+        die Station selbst angerufen und wartet niemand, ist danach immer Schluss (wie WSJT-X): von selbst beginnt
+        das Programm kein CQ. Liefert True, wenn weiter gesendet wird."""
+        q = getattr(self, "qso", None) or {}
+        wartet = False
+        jagd = getattr(self, "jagd", None)
+        if jagd is not None:
+            try:
+                if jagd.liste_an():
+                    jagd._aufraeumen()
+                    wartet = bool(jagd.liste)
+            except Exception:
+                wartet = False
+        weiter = (bool(q.get("cq")) or wartet) and not self.cfg_bool("73TxDisable", True)
+        self._rr73_mal = 0
+        q.pop("rrr_mal", None)
+        self._naechste(6)
+        if q:
+            q["ende"] = time.time()             # ab jetzt löst sein (wiederholtes) RR73/73 nichts mehr aus
+        if not weiter:
+            self.autoButton.setChecked(False)
+        return weiter
+
+    def _qso_vorbei(self):
+        """Mein 73 bzw. RR73 ist gesendet und das QSO beendet (höchstens 5 Minuten her)?"""
+        q = getattr(self, "qso", None) or {}
+        return bool(q.get("ende")) and time.time() - q["ende"] < 300
+
+    def _tx4_beenden(self, tausch=False):
+        """Sein 73 ist da, während mein RRR (oder RR73) schon wieder läuft – die Dekodierung kommt oft erst einige
+        Sekunden nach Periodenbeginn. Das QSO ist bestätigt: die laufende Sendung sofort beenden statt sie auszusenden.
+        tausch: es folgt gleich etwas anderes (der Gruß mit Tx5 oder das nächste CQ) – in den ersten Sekunden wird es
+        in die laufende Sendung getauscht (_tx_tauschen), dann bleibt sie; später wird sie beendet und das Nächste
+        geht in meiner nächsten Periode hinaus."""
+        if self.tuneButton.isChecked() or not self.sender.laeuft():
+            return
+        msg = str(getattr(self, "_tx_msg", ""))
+        if getattr(self, "_tx_ntx", None) != 4 or ";" in msg or not msg.endswith((" RRR", " RR73")):
+            return
+        plen = float(getattr(self, "TRperiod", PERIODE) or PERIODE)
+        jetzt = dxm_zeit.jetzt()
+        per = int(jetzt // plen)
+        t = jetzt - per * plen
+        if getattr(self, "_tx_per", None) != per:
+            return
+        if tausch and t <= self.TAUSCH_BIS * plen / 15.0 and getattr(self, "_tausch_per", None) != per:
+            return
+        self.sender.anhalten()
+        try:
+            from dxmonitor import log
+            log("Auto-Seq: 73 kam %.1f s nach Periodenbeginn – laufendes %s beendet" % (t, msg.split()[-1]))
+        except Exception:
+            pass
+
     def _auto_umgeschaltet(self, an):
         self._benutzer()
         if an:
             self._rufe = ("", 0)                # Tx wieder an: Anrufe und CQ neu zählen
             self._cq_mal = 0
+            self._rr73_mal = 0                  # … und ein gewähltes RR73 geht hinaus
+            (getattr(self, "qso", None) or {}).pop("rrr_mal", None)
             self.autoButton.setStyleSheet("QPushButton:checked {color:#000000; background-color:#ff0000; border-style:outset;"
                                           " border-width:1px; border-radius:5px; border-color:black; min-width:5em; padding:3px;}")
 
@@ -1233,18 +1300,45 @@ class SendeSteuerung:
                     weiter_msg = self._uebergabe(a_call, d)
         if self.ntx in (2, 3):
             self._rapport_auffrischen(jetzt)
-        # RR73 schon zweimal gesendet und kein 73 gekommen: QSO ist im Log – fertig, nicht endlos weiter
-        if self.ntx == 4 and getattr(self, "_rr73_mal", 0) >= 2 and self._nachricht(4).endswith("RR73"):
-            self._rr73_mal = 0
+        # Mein RR73 ist gesendet: Damit ist das QSO bestätigt und im Log. Noch einmal geht RR73 nur hinaus, wenn
+        # die Gegenstation ihren Rapport wiederholt – dann hat sie es nicht gehört (auto_seq zählt neu). Ihre
+        # Antwort wird oft erst 1–4 s nach Periodenbeginn dekodiert: so lange warten, nicht blind noch einmal senden.
+        if self.ntx == 4 and not weiter_msg and self._nachricht(4).endswith("RR73") and getattr(self, "_rr73_mal", 0) >= 1:
+            self._gewartet_per = per
+            fertig = abs(float(getattr(self, "_dekodiert_t0", -1.0) or -1.0) - (per - 1) * plen) < 0.5
+            if not fertig and t < self.ANTWORT_BIS * plen / 15.0:
+                return                          # noch auf die Dekodierung der vorigen Periode warten
             try:
                 from dxmonitor import log
-                log("Auto-Seq: RR73 zweimal ohne Antwort – QSO beendet")
+                log("Auto-Seq: RR73 gesendet, Rapport nicht wiederholt – QSO beendet")
             except Exception:
                 pass
-            self._naechste(6)
-            if self.cfg_bool("73TxDisable", True):
-                self.autoButton.setChecked(False)
+            self._qso_ende()
+            return                              # weiter (CQ oder der Nächste von der Warteliste) im nächsten Takt
+        # RRR (statt RR73) wartet auf sein 73. Kommt keines: nach so vielen Versuchen wie beim Rapport aufhören –
+        # sein R-Rapport ist da, das QSO kommt ins Logbuch.
+        rrr_max = int(self.E.m.get("RapportVersuche", 3) or 0)
+        if (self.ntx == 4 and not weiter_msg and rrr_max and self._nachricht(4).endswith(" RRR")
+                and (self.qso or {}).get("rrr_mal", 0) >= rrr_max):
+            self._gewartet_per = per
+            fertig = abs(float(getattr(self, "_dekodiert_t0", -1.0) or -1.0) - (per - 1) * plen) < 0.5
+            if not fertig and t < self.ANTWORT_BIS * plen / 15.0:
                 return
+            try:
+                from dxmonitor import log
+                log("Auto-Seq: RRR %d-mal ohne 73 – QSO beendet" % self.qso["rrr_mal"])
+            except Exception:
+                pass
+            loggen = self.qso["call"] not in self._geloggt and bool(self.qso.get("rst_rcvd") or self.qso.get("x_rcvd"))
+            self._qso_ende()                    # erst den Ablauf beenden, dann loggen (wie nach 73)
+            if loggen:
+                frage = False if self.E.m.get("Log73", True) else (self.cfg_bool("PromptToLog") and not self.cfg_bool("AutoLog"))
+                self.qso_loggen(frage=frage)
+            return
+        # In dieser Periode wurde auf die Antwort gewartet und sie kam spät: Was jetzt noch begänne, wäre am Anfang
+        # so weit abgeschnitten, dass es kaum zu dekodieren ist – es geht vollständig in meiner nächsten Periode hinaus.
+        if getattr(self, "_gewartet_per", None) == per and t > self.SPAET_BIS * plen / 15.0:
+            return
         # Keine Antwort: nach so vielen Anrufen (Tx1) bzw. Rapporten (Tx2/Tx3) aufhören statt endlos weiter.
         # Entschieden wird erst, wenn die Dekodierung der vorigen Periode da ist – seine Antwort kommt oft 1–3 s spät.
         grenze = int(self.E.m.get("RapportVersuche", 3) or 0)
@@ -1278,9 +1372,7 @@ class SendeSteuerung:
                 self._aufgegeben_melden(dx, "Rapport %d-mal nicht bestätigt" % mal,
                                         "%s hat deinen Rapport %d-mal nicht bestätigt – QSO aufgegeben." % (dx, mal))
                 self.__dict__.setdefault("_aufgegeben", {})[basis_call(dx)] = time.time()
-                self._naechste(6)
-                if self.cfg_bool("73TxDisable", True):
-                    self.autoButton.setChecked(False)
+                if not self._qso_ende():
                     return
         # „CQ-Rufe“: nach so vielen CQ ohne Antwort aufhören – erst, wenn die Dekodierung der vorigen Periode da
         # ist (die Antwort auf das letzte CQ kommt genau dann)
@@ -1383,6 +1475,7 @@ class SendeSteuerung:
         self.genStdMsgs(schritt=False)
         self.qso = None
         self._qso_beginnen()
+        self.qso["cq"] = True                   # der Nächste von der Warteliste: wie eine Antwort auf mein CQ
         self.qso["rst_sent"] = "%+03d" % rpt
         if RPT_RE.match(rest):
             self.qso["rst_rcvd"] = rest
@@ -1423,6 +1516,11 @@ class SendeSteuerung:
     # (m_restart). Bis 2 s nach Periodenbeginn (FT8) – dann fehlen erst die ersten Symbole, und die
     # gehören zur Costas-Folge, die in jeder Nachricht gleich ist. Später bliebe ein Mischsignal.
     TAUSCH_BIS = 2.0
+    SPAET_BIS = 2.5                         # nach dem Warten auf eine Antwort: später beginnt in der Periode nichts mehr
+    # Nach meinem RR73 (bzw. dem letzten RRR) wird auf die Dekodierung seiner Periode gewartet, bevor entschieden wird.
+    # Der Decoder ist je nach Rechner und Bandbelegung erst 1–7 s nach Periodenbeginn fertig; gesendet wird in der
+    # Wartezeit nichts. Meldet er sich gar nicht (Decoder aus), wird nach dieser Zeit entschieden (Sekunden bei 15 s).
+    ANTWORT_BIS = 10.0
 
     # ---------- Freie Stelle für die Sendefrequenz ----------
     def freie_stelle(self):
@@ -1443,6 +1541,9 @@ class SendeSteuerung:
         kandidaten = list(range(lo, hi - breite + 1, 5))
         werte = {f: 0.0 for f in kandidaten}
         pl = getattr(getattr(self, "wide", None), "widePlot", None)
+        halter = getattr(self, "wfHalter", None)
+        if halter is not None and halter.currentWidget() is getattr(self, "wfNeu", None):
+            pl = self.wfNeu.ton                      # der neue Wasserfall misst dasselbe
         bel = pl.belegung_db(lo - 30, hi + 30) if pl is not None else None
         if bel is not None:
             import numpy as np
@@ -1657,6 +1758,8 @@ class SendeSteuerung:
         letzte = w[-1] if w else ""
         if letzte == "RR73" and len(w) >= 2 and w[0] != "CQ":
             self._rr73_mal = getattr(self, "_rr73_mal", 0) + 1
+        if letzte == "RRR" and len(w) >= 2 and w[0] != "CQ" and self.qso:
+            self.qso["rrr_mal"] = self.qso.get("rrr_mal", 0) + 1
         # CQ (Tx6): hintereinander gesendete CQ zählen (Automatik „CQ-Rufe“)
         if w and w[0] == "CQ":
             self._cq_mal = getattr(self, "_cq_mal", 0) + 1
@@ -1678,6 +1781,10 @@ class SendeSteuerung:
         if (letzte in ("73", "RR73") and len(w) >= 2 and w[0] != "CQ") or gruss:
             if not self.qso and len(w) >= 2 and basis_call(w[0]) == basis_call(self.dxCallEntry.text()):
                 self._qso_beginnen()
+            # Mein 73 (oder der Gruß) ist gesendet: Das QSO ist zu Ende, 73 geht genau einmal hinaus. Das steht
+            # VOR dem Loggen – eine Rückfrage zum Logbuch darf das Senden nicht weiterlaufen lassen.
+            if letzte == "73" or gruss:
+                self._qso_ende()
             if self.qso and self.qso["call"] not in self._geloggt:
                 if self.E.m.get("Log73", True) and not (self.qso.get("rst_rcvd") or self.qso.get("x_rcvd")):
                     # 73 gesendet, aber von ihm kam nie ein Rapport: kein vollständiges QSO, nicht von selbst loggen
@@ -1691,11 +1798,6 @@ class SendeSteuerung:
                 else:
                     frage = False if self.E.m.get("Log73", True) else (self.cfg_bool("PromptToLog") and not self.cfg_bool("AutoLog"))
                     self.qso_loggen(frage=frage)
-            if (letzte == "73" or gruss) and self.cfg_bool("73TxDisable", True):
-                self.autoButton.setChecked(False)
-                self._naechste(6)
-            elif gruss:
-                self._naechste(6)               # Gruß nur einmal, dann wieder CQ
 
     def _tx_fehler_anzeige(self, text):
         self.tx_status_label.setText(" Tx-Fehler ")
@@ -1801,24 +1903,30 @@ class SendeSteuerung:
                 self._naechste(n)
             return
         if rest in ("RR73", "RRR"):
+            if self._qso_vorbei():
+                return                          # mein 73 ist schon gesendet: er wiederholt nur – nichts mehr senden
             self.qso["rst_rcvd"] = self.qso.get("rst_rcvd", "")
             self._naechste(5)
         elif rest == "73":
-            if self.qso and his not in self._geloggt and self.ntx in (3, 4, 5) and self.qso.get("rst_rcvd"):
-                self.qso_loggen(frage=self.cfg_bool("PromptToLog") and not self.cfg_bool("AutoLog"))
-            if self.ntx in (2, 3):
+            # erst den Ablauf weiterstellen, dann loggen: eine Rückfrage zum Logbuch darf nichts weitersenden lassen
+            loggen = bool(self.qso and his not in self._geloggt and self.ntx in (3, 4, 5) and self.qso.get("rst_rcvd"))
+            if self._qso_vorbei():
+                pass                            # QSO schon beendet: sein 73 löst nichts mehr aus
+            elif self.ntx in (2, 3):
                 # Gegenstation beendet gleich mit 73 (statt RR73): einmal 73 zurück, dann fertig
                 self._naechste(5)
-            if self.ntx == 4 and self.gruss_an():
-                # QSO fertig: noch einmal den Gruß (Tx5), danach wie nach einem 73
+            elif self.ntx == 4 and self.gruss_an():
+                # QSO fertig: noch einmal den Gruß (Tx5), danach ist Schluss wie nach einem 73
                 self._rr73_mal = 0
+                (self.qso or {}).pop("rrr_mal", None)
                 self._naechste(5)
+                self._tx4_beenden(tausch=True)
             elif self.ntx == 4:
-                # QSO fertig: zurück auf CQ; Tx aus nur, wenn „Tx nach 73 abschalten“ eingestellt ist
-                self._rr73_mal = 0
-                self._naechste(6)
-                if self.cfg_bool("73TxDisable", True):
-                    self.autoButton.setChecked(False)
+                # QSO fertig: sein 73 ist da – RR73 bzw. RRR geht nicht noch einmal hinaus
+                weiter = self._qso_ende()
+                self._tx4_beenden(tausch=weiter)
+            if loggen:
+                self.qso_loggen(frage=self.cfg_bool("PromptToLog") and not self.cfg_bool("AutoLog"))
         elif RRPT_RE.match(rest) and self.ntx == 1:
             # „R-13“, obwohl ich noch mit Tx1 rufe und noch keinen Rapport gesendet habe: das kann er so
             # nicht schicken – meist eine unsichere Dekodierung von „-13“. Tx3 (R + mein Rapport) passt in
@@ -1836,6 +1944,7 @@ class SendeSteuerung:
         elif RRPT_RE.match(rest):
             self.qso["rst_rcvd"] = rest[1:]
             self._rr73_mal = 0                  # er hat mein RR73 nicht gehört / neuer Anlauf
+            self.qso.pop("rrr_mal", None)
             self._naechste(4)
         elif RPT_RE.match(rest):
             self.qso["rst_rcvd"] = rest
@@ -1847,6 +1956,8 @@ class SendeSteuerung:
                 self.genStdMsgs(schritt=False)
             self._naechste(3)
         elif (rest == "" or GRID4_RE.match(rest)) and self.ntx in (1, 6):
+            if self.ntx == 6:
+                self.qso["cq"] = True           # er ruft mich, während mein CQ ansteht (siehe _qso_ende)
             self.rapport_setzen(d["snr"])
             self.genStdMsgs()
             self._naechste(2)
@@ -1894,6 +2005,8 @@ class SendeSteuerung:
         self.genStdMsgs()
         self.qso = None
         self._qso_beginnen()
+        if self.qso:
+            self.qso["cq"] = True               # begann als Antwort auf mein CQ (siehe _qso_ende)
         ka = self.kontest()
         kx = dxm_kontest.zerlegen(w[2:]) if ka else None
         if kx:
@@ -1983,6 +2096,7 @@ class SendeSteuerung:
             self.txFirstCheckBox.setChecked(False if self.hound_an() else not seine_gerade)
         w = _woerter(sammel_aufloesen(msg[4:] if msg.startswith("TU; ") else msg, self.my_call))
         n = 1
+        war_cq = getattr(self, "ntx", 6) == 6    # bis eben stand CQ an (ich habe ihn nicht angerufen)
         ka = self.kontest()
         kx = None
         if ka and len(w) >= 3 and w[0] in (self.my_call, basis_call(self.my_call)):
@@ -2002,6 +2116,10 @@ class SendeSteuerung:
         self.qso = None
         self._qso_beginnen()
         self._rufe = ("", 0)
+        # Er hat MICH gerufen (Antwort auf mein CQ, hier von Hand ausgewählt): gilt wie die automatische Auswahl
+        # als QSO, das mit meinem CQ begann (siehe _qso_ende)
+        if self.qso and len(w) >= 2 and w[0] in (self.my_call, basis_call(self.my_call)) and (n == 2 or (n == 3 and war_cq)):
+            self.qso["cq"] = True
         if kx:
             self._kontest_merken(ka, kx)
         elif n >= 3 and len(w) >= 3:

@@ -5,11 +5,34 @@ import os
 
 from PyQt5 import uic
 from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QColor, QStandardItem, QStandardItemModel, QBrush
-from PyQt5.QtWidgets import (QWidget, QAbstractButton, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QGroupBox, QLabel,
-                             QLineEdit, QListView, QPushButton, QRadioButton, QSpinBox, QTableView, QHeaderView, QFileDialog)
+from PyQt5.QtGui import QColor, QFont, QStandardItem, QStandardItemModel, QBrush
+from PyQt5.QtWidgets import (QApplication, QWidget, QAbstractButton, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
+                             QFontDialog, QGroupBox, QLabel, QLineEdit, QListView, QPushButton, QRadioButton, QSpinBox, QTableView,
+                             QHeaderView, QFileDialog)
 
 HIER = os.path.dirname(os.path.abspath(__file__))
+
+
+def _t(s):
+    try:
+        import dxm_i18n
+        return dxm_i18n.tr(s)
+    except Exception:
+        return s
+
+
+_HELL_STIL = []
+
+
+def _hell_stil():
+    """Der helle Stil der Einstellungen: ein einziges Stil-Objekt für alle Einstellungsfenster. Es bleibt bis
+    zum Programmende bestehen – ein Stil muss länger leben als die Fenster, die ihn benutzen, und geschlossene
+    Einstellungsfenster werden freigegeben."""
+    if not _HELL_STIL:
+        from PyQt5.QtWidgets import QStyleFactory
+        _HELL_STIL.append(QStyleFactory.create("windowsvista") or QStyleFactory.create("Fusion"))
+    return _HELL_STIL[0]
+
 
 ENUMS = {
     "PTTMethod": {"PTT_method_VOX": "PTT_VOX_radio_button", "PTT_method_CAT": "PTT_CAT_radio_button", "PTT_method_DTR": "PTT_DTR_radio_button", "PTT_method_RTS": "PTT_RTS_radio_button"},
@@ -48,6 +71,7 @@ class EinstellungenDialog(QDialog):
         self.map["Contest_Name"] = ["Contest_Name", "setText"]
         self._listen_fuellen()
         self._fuellen()
+        self._schrift_einrichten()
         self._kontest_einrichten()
         self._netz_einrichten()
         self._adif_einrichten()
@@ -90,6 +114,76 @@ class EinstellungenDialog(QDialog):
         if g:
             from PyQt5.QtCore import QByteArray
             self.restoreGeometry(QByteArray.fromBase64(g.encode()))
+
+    # ---------- Schriftarten (Allgemein) ----------
+    def _schrift_einrichten(self):
+        """Die beiden Knöpfe wie in WSJT-X: Schrift für das ganze Programm und Schrift für die Fenster
+        Bandaktivität / Rx-Frequenz. Gewählt wird im Fenster, übernommen mit OK."""
+        self.schrift = QFont(QApplication.font())
+        f = QFont()
+        if self.c.get("Font") and f.fromString(self.c["Font"]):
+            self.schrift = f
+        self.schrift_text = self.app.text_schrift()
+        for name, slot in (("font_push_button", self._schrift_waehlen),
+                           ("decoded_text_font_push_button", self._schrift_text_waehlen)):
+            b = getattr(self, name, None)
+            if b is not None:
+                b.setProperty("dxm_grundtext", b.text())
+                b.clicked.connect(slot)
+        self._schrift_zeigen()
+
+    @staticmethod
+    def schrift_name(f):
+        """„Segoe UI, 9 pt“ bzw. mit Pixelgröße „…, 12 px“ – dazu fett/kursiv, wenn gewählt."""
+        if f.pointSizeF() > 0:
+            g = ("%.2f" % f.pointSizeF()).rstrip("0").rstrip(".")
+            try:
+                import dxm_i18n
+                if not dxm_i18n.aktiv():
+                    g = g.replace(".", ",")
+            except Exception:
+                pass
+            g += " pt"
+        else:
+            g = "%d px" % f.pixelSize()
+        return "%s, %s%s%s" % (f.family(), g, (" " + _t("fett")) if f.bold() else "",
+                               (" " + _t("kursiv")) if f.italic() else "")
+
+    def _schrift_zeigen(self):
+        """Auf den Knöpfen steht, was gewählt ist."""
+        for name, f in (("font_push_button", self.schrift), ("decoded_text_font_push_button", self.schrift_text)):
+            b = getattr(self, name, None)
+            if b is not None:
+                b.setText("%s  (%s)" % (b.property("dxm_grundtext"), self.schrift_name(f)))
+
+    def _schrift_fragen(self, start, titel, nur_fest):
+        """Schriftauswahl zeigen; liefert (Schrift, gewählt?). nur_fest: nur Schriften mit fester Zeichenbreite
+        (wie WSJT-X), damit die Spalten der Textfenster untereinander stehen."""
+        dlg = QFontDialog(start, self)
+        dlg.setOption(QFontDialog.DontUseNativeDialog, True)
+        if nur_fest:
+            dlg.setOption(QFontDialog.MonospacedFonts, True)
+        dlg.setCurrentFont(start)
+        dlg.setWindowTitle(titel)
+        self._hell_anwenden(dlg)
+        ok = dlg.exec_() == QDialog.Accepted
+        f = dlg.selectedFont() if ok else start
+        dlg.deleteLater()
+        return f, ok
+
+    def _schrift_waehlen(self):
+        f, ok = self._schrift_fragen(self.schrift, _t("Schriftart für das Programm"), False)
+        if ok:
+            self.schrift = f
+            self.c["Font"] = f.toString()
+            self._schrift_zeigen()
+
+    def _schrift_text_waehlen(self):
+        f, ok = self._schrift_fragen(self.schrift_text, _t("Schriftart für Bandaktivität und Rx-Frequenz"), True)
+        if ok:
+            self.schrift_text = f
+            self.c["DecodedTextFont"] = f.toString()
+            self._schrift_zeigen()
 
     # Knöpfe in „Special operating activity“ mit den Nummern aus WSJT-X (Configuration::SpecialOperatingActivity)
     KONTEST_KNOEPFE = {"rbNA_VHF_Contest": 1, "rbEU_VHF_Contest": 2, "rbField_Day": 3, "rbRTTY_Roundup": 4,
@@ -447,9 +541,15 @@ class EinstellungenDialog(QDialog):
 
     def _hell_machen(self):
         """Einstellungen immer hell (wie die helle Version), auch wenn das Hauptfenster dunkel ist."""
+        self._hell_anwenden(self)
+        self.setStyleSheet(self.HELL_QSS)
+
+    def _hell_anwenden(self, wurzel):
+        """Hellen Stil und helle Farben auf ein Fenster und alle seine Teile legen – das Einstellungsfenster
+        selbst und Fenster, die es öffnet (Schriftauswahl): Ein neues Fenster bekäme sonst die Farben des
+        Hauptfensters, im dunklen Stil also helle Schrift auf dem hellen Grund der Einstellungen."""
         from PyQt5.QtGui import QColor, QPalette
-        from PyQt5.QtWidgets import QStyleFactory
-        stil = QStyleFactory.create("windowsvista") or QStyleFactory.create("Fusion")
+        stil = _hell_stil()
         pal = QPalette()
         farben = {QPalette.Window: "#eef1f5", QPalette.WindowText: "#1f2937", QPalette.Base: "#ffffff",
                   QPalette.AlternateBase: "#f3f5f8", QPalette.Text: "#111827", QPalette.Button: "#e2e8f0",
@@ -460,13 +560,10 @@ class EinstellungenDialog(QDialog):
             pal.setColor(rolle, QColor(c))
         for rolle in (QPalette.Text, QPalette.WindowText, QPalette.ButtonText):
             pal.setColor(QPalette.Disabled, rolle, QColor("#9aa4b2"))
-        widgets = [self] + self.findChildren(QWidget)
-        for w in widgets:
+        for w in [wurzel] + wurzel.findChildren(QWidget):
             if stil is not None:
                 w.setStyle(stil)
             w.setPalette(pal)
-        self._hell_stil = stil                     # Referenz halten
-        self.setStyleSheet(self.HELL_QSS)
 
     def _werte(self, c):
         """Werte aus dem Fenster in das Wörterbuch c übernehmen (Funkgerät, Audio …)."""
