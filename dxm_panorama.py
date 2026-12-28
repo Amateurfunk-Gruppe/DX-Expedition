@@ -13,6 +13,8 @@ großes Fenster, F11: Vollbild), TON/BAND und ORIGINAL (zurück zum Wasserfall a
 import time
 from collections import deque
 
+import dxm_zeit
+
 from PyQt5.QtCore import QPointF, QRect, QRectF, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QBrush, QColor, QFont, QFontMetrics, QIcon, QImage, QPainter, QPalette, QPen, QPixmap, \
     QPolygonF
@@ -570,6 +572,14 @@ class Bild(QFrame):
         self.teil = dict(self.TEIL_GRUND)
         self.bild_da = False
         self.trenner = TrennRegler(self)
+        # Stationen im Bild (Ton und Band): Schilder mit Rufzeichen, Fahne und Land
+        self.zeiten = deque()                    # Zeit (ms) jeder Zeile, Zeile 0 = neueste
+        self.calls = []                          # (t_ms, Frequenz, Rufzeichen, Art, Land, Fahne)
+        self._schilder = []                      # gemalte Schilder: (Rechteck, Rufzeichen, Frequenz)
+        self.rufzeichen_an = True
+        self.land_an = True
+        self.periode_ms = 15000
+        self._geo = (0, 0, 0, 0, 0, 0)
 
     # ----- Einstellungen -----
     def _ansicht_geklickt(self, d):
@@ -1023,6 +1033,130 @@ class Bild(QFrame):
             p.drawText(QRectF(4, h - 20, br, 16), Qt.AlignCenter, t)
         p.end()
 
+    # ----- Stationen: Schilder mit Rufzeichen, Fahne und Land (Ton und Band) -----
+    RANG = {"me": 0, "dxe": 1, "land": 2, "cq": 3, "other": 4}       # im Band-Spektrum: die wichtigsten zuerst
+
+    def _station_merken(self, t_ms, f, call, kat, land, fahne):
+        """Eine dekodierte Station für die Schilder merken; was aus dem Bild gelaufen ist, entfällt. Das gilt auch,
+        solange dieses Bild gar nicht läuft (z. B. der Ton-Wasserfall, während das Band-Spektrum gezeigt wird)."""
+        self.calls = [c for c in self.calls if not (c[2] == call and c[0] == t_ms)] + [(t_ms, f, call, kat, land, fahne)]
+        grenze = t_ms - 400000                                     # so weit reicht kein Wasserfall zurück
+        if self.zeiten:
+            grenze = max(grenze, self.zeiten[-1] - 15000)
+        self.calls = [c for c in self.calls if c[0] >= grenze]
+        self.update()
+
+    def _zeile_fuer(self, t_ms):
+        if not self.zeiten or t_ms < self.zeiten[-1]:
+            return None
+        for i, t in enumerate(self.zeiten):
+            if t <= t_ms:
+                return i
+        return None
+
+    def _y_zeile(self, i):
+        """Bildzeile i (0 = neueste) → y im Wasserfall, None wenn nicht zu sehen."""
+        h_kurve, y_skala, y_wf, hw, n, ab3 = self._geo
+        if i is None or n <= 0 or i < ab3 or i - ab3 >= n:
+            return None
+        return y_wf + (i - ab3) * hw / float(n)
+
+    def schild_bei(self, pos):
+        for r, call, df in reversed(self._schilder):
+            if r.contains(pos):
+                return call, df
+        return None
+
+    def _rufzeichen_malen(self, p, w, y_wf, hw, y_von=None, x_von=None, dicht=False, mit_land=True, max_px=None,
+                          rand=None):
+        """Schilder mit Rufzeichen, Fahne und Land. y_von(t): wo die Schilder einer Periode beginnen (sonst unter
+        ihrer Periodenlinie im Wasserfall); unten ist bei y_wf + hw Schluss.
+        dicht (Band-Spektrum, dort liegen alle Stationen auf wenigen Bildpunkten): die wichtigsten zuerst – ruft mich,
+        DX-Expedition, neues Land, CQ, übrige –, Stationen außerhalb des gezeigten Bereichs entfallen, und je Periode
+        werden nur so viele Reihen gestapelt, wie in max_px Bildpunkte passen. mit_land: Land hinter dem Rufzeichen.
+        rand (links, rechts): so viel Platz bleibt am Bildrand frei – ein Schild am Rand rückt ganz ins Bild."""
+        farben = {"me": (QColor("#e11d2a"), QColor("#ffffff")), "dxe": (QColor("#b91c1c"), QColor("#ffffff")),
+                  "land": (QColor("#facc15"), QColor("#000000")), "cq": (QColor("#4ade80"), QColor("#000000")),
+                  "other": (QColor("#cbd5e1"), QColor("#000000"))}
+        fett = QFont("Segoe UI", 8, QFont.Bold)
+        duenn = QFont("Segoe UI", 8)
+        p.setFont(fett)
+        fm = p.fontMetrics()
+        fm_land = QFontMetrics(duenn)
+        h = fm.height() + 2
+        fh = h - 4
+        fb = int(round(fh * 4 / 3))
+        max_reihen = None if max_px is None else max(1, int(max_px // (h + 1)))
+        perioden = {}
+        for c in self.calls:
+            perioden.setdefault(c[0], []).append(c)
+        for t, liste in perioden.items():
+            y0 = y_von(t) if y_von is not None else self._y_zeile(self._zeile_fuer(t))
+            if y0 is None:
+                continue
+            reihen = []
+            folge = sorted(liste, key=(lambda c: (self.RANG.get(c[3], 4), c[1])) if dicht else (lambda c: c[1]))
+            for _, df, call, kat, land, fahne in folge:
+                if not self.land_an:
+                    land, fahne = "", None
+                if not mit_land:
+                    land = ""
+                if fahne is not None and fahne.isNull():
+                    fahne = None
+                b_call = fm.horizontalAdvance(call)
+                b = b_call + 8 + ((fb + 4) if fahne is not None else 0) + ((fm_land.horizontalAdvance(land) + 5) if land else 0)
+                if dicht and not 0 <= self.x_von(df + 25) <= w:
+                    continue                                       # das Signal liegt außerhalb des gezeigten Bereichs
+                x = int((x_von or self.x_von)(df + 25)) - b // 2
+                if rand is not None:
+                    x = max(rand[0], min(x, w - rand[1] - b))
+                r = 0
+                while r < len(reihen) and any(x < xe + 2 and x + b > xa - 2 for xa, xe in reihen[r]):
+                    r += 1
+                if max_reihen is not None and r >= max_reihen:
+                    continue
+                if r == len(reihen):
+                    reihen.append([])
+                reihen[r].append((x, x + b))
+                y = int(y0) + 2 + r * (h + 1)
+                if y + h > y_wf + hw:
+                    continue
+                bg, fg = farben.get(kat, farben["other"])
+                p.setPen(Qt.NoPen)
+                p.setBrush(bg)
+                p.drawRect(x, y, b, h)
+                xx = x + 4
+                if fahne is not None:
+                    ziel = QRect(xx, y + 2, fb, fh)
+                    p.drawImage(ziel, fahne)
+                    p.setPen(QPen(QColor(0, 0, 0, 90), 1))
+                    p.setBrush(Qt.NoBrush)
+                    p.drawRect(ziel.adjusted(0, 0, -1, -1))
+                    xx += fb + 4
+                p.setPen(fg)
+                p.setFont(fett)
+                p.drawText(QRect(xx, y, b_call, h), Qt.AlignVCenter | Qt.AlignLeft, call)
+                if land:
+                    p.setFont(duenn)
+                    p.drawText(QRect(xx + b_call + 5, y, x + b - (xx + b_call + 5), h), Qt.AlignVCenter | Qt.AlignLeft, land)
+                    p.setFont(fett)
+                self._schilder.append((QRect(x, y, b, h), call, int(df)))
+        p.setFont(QFont(self.font().family(), 8))
+
+    def _rufzeichen_3d(self, p, w, h_kurve, **wie):
+        """3D: die Rufzeichen der zuletzt dekodierten Periode stehen oben über den Graten (mit Fahne und Land)."""
+        if not self.rufzeichen_an or not self.calls or not self.zeiten:
+            return
+        neu = max(c[0] for c in self.calls)
+        if self.zeiten[0] - neu > 2 * max(1000, self.periode_ms):
+            return                                                 # zu alt: nichts mehr anzeigen
+        p.save()
+        p.setClipRect(0, 28, w, max(0, h_kurve - 30))
+        cx = w * 0.5                                               # hinten (am Horizont) ist die Fläche schmaler
+        self._rufzeichen_malen(p, w, 0, h_kurve - 2, y_von=lambda t: 30 if t == neu else None,
+                               x_von=lambda f: cx + (self.x_von(f) - cx) * 0.72, **wie)
+        p.restore()
+
     def _hinweis_malen(self, p, w):
         fm = p.fontMetrics()
         br = min(w - 20, fm.horizontalAdvance(self.hinweis) + 20)
@@ -1242,18 +1376,7 @@ class TonBild(Bild):
         return -2.0 * self._versatz_db()
 
     def _ueber_3d(self, p, w, h_kurve):
-        """3D: die Rufzeichen der zuletzt dekodierten Periode stehen oben über den Graten (mit Fahne und Land)."""
-        if not self.rufzeichen_an or not self.calls or not self.zeiten:
-            return
-        neu = max(c[0] for c in self.calls)
-        if self.zeiten[0] - neu > 2 * max(1000, self.periode_ms):
-            return                                                 # zu alt: nichts mehr anzeigen
-        p.save()
-        p.setClipRect(0, 28, w, max(0, h_kurve - 30))
-        cx = w * 0.5                                               # hinten (am Horizont) ist die Fläche schmaler
-        self._rufzeichen_malen(p, w, 0, h_kurve - 2, y_von=lambda t: 30 if t == neu else None,
-                               x_von=lambda f: cx + (self.x_von(f) - cx) * 0.72)
-        p.restore()
+        self._rufzeichen_3d(p, w, h_kurve)
 
     def _wf_zeilen(self, hw):
         """Auch bei wenig Höhe immer mindestens drei Perioden (48 s) – mit ihren Rufzeichen."""
@@ -1267,26 +1390,7 @@ class TonBild(Bild):
 
     # ----- Rufzeichen -----
     def rufzeichen(self, call, df, t_ms, kat, land="", fahne=None):
-        self.calls = [c for c in self.calls if not (c[2] == call and c[0] == t_ms)] + [(t_ms, df, call, kat, land, fahne)]
-        if self.zeiten:
-            alt = self.zeiten[-1]
-            self.calls = [c for c in self.calls if c[0] >= alt - 15000]
-        self.update()
-
-    def _zeile_fuer(self, t_ms):
-        if not self.zeiten or t_ms < self.zeiten[-1]:
-            return None
-        for i, t in enumerate(self.zeiten):
-            if t <= t_ms:
-                return i
-        return None
-
-    def _y_zeile(self, i):
-        """Bildzeile i (0 = neueste) → y im Wasserfall, None wenn nicht zu sehen."""
-        h_kurve, y_skala, y_wf, hw, n, ab3 = self._geo
-        if i is None or n <= 0 or i < ab3 or i - ab3 >= n:
-            return None
-        return y_wf + (i - ab3) * hw / float(n)
+        self._station_merken(t_ms, df, call, kat, land, fahne)
 
     # ----- Umrechnen -----
     def hz_je_px(self):
@@ -1324,67 +1428,6 @@ class TonBild(Bild):
         self._schilder = []
         if self.rufzeichen_an:
             self._rufzeichen_malen(p, w, y_wf, hw)
-
-    def _rufzeichen_malen(self, p, w, y_wf, hw, y_von=None, x_von=None):
-        """Schilder mit Rufzeichen, Fahne und Land. y_von(t): wo die Schilder einer Periode beginnen (sonst unter
-        ihrer Periodenlinie im Wasserfall); unten ist bei y_wf + hw Schluss."""
-        farben = {"me": (QColor("#e11d2a"), QColor("#ffffff")), "dxe": (QColor("#b91c1c"), QColor("#ffffff")),
-                  "land": (QColor("#facc15"), QColor("#000000")), "cq": (QColor("#4ade80"), QColor("#000000")),
-                  "other": (QColor("#cbd5e1"), QColor("#000000"))}
-        fett = QFont("Segoe UI", 8, QFont.Bold)
-        duenn = QFont("Segoe UI", 8)
-        p.setFont(fett)
-        fm = p.fontMetrics()
-        fm_land = QFontMetrics(duenn)
-        h = fm.height() + 2
-        fh = h - 4
-        fb = int(round(fh * 4 / 3))
-        perioden = {}
-        for c in self.calls:
-            perioden.setdefault(c[0], []).append(c)
-        for t, liste in perioden.items():
-            y0 = y_von(t) if y_von is not None else self._y_zeile(self._zeile_fuer(t))
-            if y0 is None:
-                continue
-            reihen = []
-            for _, df, call, kat, land, fahne in sorted(liste, key=lambda c: c[1]):
-                if not self.land_an:
-                    land, fahne = "", None
-                if fahne is not None and fahne.isNull():
-                    fahne = None
-                b_call = fm.horizontalAdvance(call)
-                b = b_call + 8 + ((fb + 4) if fahne is not None else 0) + ((fm_land.horizontalAdvance(land) + 5) if land else 0)
-                x = int((x_von or self.x_von)(df + 25)) - b // 2
-                r = 0
-                while r < len(reihen) and any(x < xe + 2 and x + b > xa - 2 for xa, xe in reihen[r]):
-                    r += 1
-                if r == len(reihen):
-                    reihen.append([])
-                reihen[r].append((x, x + b))
-                y = int(y0) + 2 + r * (h + 1)
-                if y + h > y_wf + hw:
-                    continue
-                bg, fg = farben.get(kat, farben["other"])
-                p.setPen(Qt.NoPen)
-                p.setBrush(bg)
-                p.drawRect(x, y, b, h)
-                xx = x + 4
-                if fahne is not None:
-                    ziel = QRect(xx, y + 2, fb, fh)
-                    p.drawImage(ziel, fahne)
-                    p.setPen(QPen(QColor(0, 0, 0, 90), 1))
-                    p.setBrush(Qt.NoBrush)
-                    p.drawRect(ziel.adjusted(0, 0, -1, -1))
-                    xx += fb + 4
-                p.setPen(fg)
-                p.setFont(fett)
-                p.drawText(QRect(xx, y, b_call, h), Qt.AlignVCenter | Qt.AlignLeft, call)
-                if land:
-                    p.setFont(duenn)
-                    p.drawText(QRect(xx + b_call + 5, y, x + b - (xx + b_call + 5), h), Qt.AlignVCenter | Qt.AlignLeft, land)
-                    p.setFont(fett)
-                self._schilder.append((QRect(x, y, b, h), call, int(df)))
-        p.setFont(QFont(self.font().family(), 8))
 
     def _skala(self, p, w, h, h_kurve, y_skala):
         hz_px = self.hz_je_px()
@@ -1437,12 +1480,6 @@ class TonBild(Bild):
         return "%d – %d Hz" % (self.fstart, self.fbis)
 
     # ----- Maus -----
-    def schild_bei(self, pos):
-        for r, call, df in reversed(self._schilder):
-            if r.contains(pos):
-                return call, df
-        return None
-
     def mousePressEvent(self, e):
         treffer = self.schild_bei(e.pos()) if e.button() == Qt.LeftButton and not e.modifiers() else None
         if treffer:
@@ -1480,6 +1517,9 @@ class BandBild(Bild):
     frequenzGewaehlt = pyqtSignal(int, bool)     # Hz, genau (Umschalt): dorthin soll das Funkgerät
     geschoben = pyqtSignal(int, int)             # Mausrad: Rasten, Schritt in Hz
     spanneGewaehlt = pyqtSignal(int)             # ± Hz, 0 = feste Kanten (FIX)
+    rxClicked = pyqtSignal(int)                  # Klick auf das Schild einer Station: Rx auf ihre Tonfrequenz
+    rufzeichenDoppelklick = pyqtSignal(str, int)
+    LAND_AB = 0.25                 # Bildpunkte je Hz: ab hier ist Platz für das Land hinter dem Rufzeichen
 
     def __init__(self, parent=None):
         super().__init__(475, 400, TEMPI_BAND, parent)
@@ -1518,8 +1558,9 @@ class BandBild(Bild):
                                 "„wie das Gerät“: eine Zeile für jede Abtastung, die das Funkgerät schickt.")
         for wl in (self.w_spanne, self.w_tempo):
             wl.setEnabled(False)
-        self.setToolTip(_t("Band-Spektrum vom Funkgerät. Klick auf ein Signal: das Funkgerät stimmt so ab, dass es\n"
-                           "auf deiner Rx-Frequenz liegt; Umschalt+Klick: genau dorthin. Mausrad: abstimmen."))
+        self._tipp_band = _t("Band-Spektrum vom Funkgerät. Klick auf ein Signal: das Funkgerät stimmt so ab, dass es\n"
+                             "auf deiner Rx-Frequenz liegt; Umschalt+Klick: genau dorthin. Mausrad: abstimmen.")
+        self.setToolTip(self._tipp_band)
         self._wache = QTimer(self)
         self._wache.setInterval(1000)
         self._wache.timeout.connect(self.update)
@@ -1566,6 +1607,7 @@ class BandBild(Bild):
 
     def leeren(self):
         self.leeren_bild()
+        self.zeiten.clear()
         self._sammel = None
         self._t_reihe = 0.0
 
@@ -1578,6 +1620,7 @@ class BandBild(Bild):
         """Eine Zeile vom Funkgerät: Kanten in Hz, Pegel 0 … 160; art 0 Mitte ± Spanne, 1 feste Kanten."""
         if np is None or bis <= von:
             return
+        uhr_ms = (dxm_zeit.jetzt() if jetzt is None else jetzt) * 1000.0     # Uhr der Dekodierungen (für die Schilder)
         jetzt = time.time() if jetzt is None else jetzt
         a = np.frombuffer(bytes(daten), dtype=np.uint8).astype(np.float32)
         if len(a) < 20:
@@ -1642,6 +1685,11 @@ class BandBild(Bild):
                 self._t_reihe = max(self._t_reihe + n / je_s, jetzt - 1.0 / je_s)
         if n >= 1:
             self._reihe(farbe, n, weich=True, amp=amp)
+            dt = 1000.0 / je_s if je_s > 0 else 0.0
+            for k in range(n - 1, -1, -1):                           # die neueste Zeile steht vorn
+                self.zeiten.appendleft(int(uhr_ms - k * dt))
+            while len(self.zeiten) > self.ZEILEN:
+                self.zeiten.pop()
         jetzt_u = time.time()
         if self.t_zeile and 0.01 < jetzt_u - self.t_zeile < 2.0:
             dt = jetzt_u - self.t_zeile
@@ -1661,6 +1709,22 @@ class BandBild(Bild):
             else:
                 neu[:, :dx] = feld[:, -dx:]
         return neu
+
+    # ----- Stationen -----
+    def rufzeichen(self, call, df, t_ms, kat, land="", fahne=None, dial=None):
+        """Eine dekodierte Station: sie steht bei Dial + Tonfrequenz auf dem Band."""
+        hz = int(dial or self.hz or 0)
+        if hz:
+            self._station_merken(t_ms, hz + int(df), call, kat, land, fahne)
+
+    def _schilder_wie(self, hoehe=None, rand=(2, 2)):
+        """Wie die Schilder im Band-Spektrum stehen: dicht gestapelt, das Land nur bei genug Platz (kleines SPAN)."""
+        je_hz = self.width() / float(max(1, (self.bis or 0) - (self.von or 0)))
+        return {"dicht": True, "mit_land": je_hz >= self.LAND_AB, "max_px": hoehe, "rand": rand}
+
+    def _ueber_3d(self, p, w, h_kurve):
+        if self.von is not None:                                   # links steht die dB-Skala des 3D-Bildes
+            self._rufzeichen_3d(p, w, h_kurve, **self._schilder_wie(max(16, (h_kurve - 30) * 0.4), (42, 2)))
 
     # ----- Umrechnen -----
     def x_von(self, hz):
@@ -1691,12 +1755,43 @@ class BandBild(Bild):
         return int(round(hz / 10.0)) * 10, False
 
     # ----- Maus -----
+    def _schild_ton(self, pos):
+        """Schild einer Station unter der Maus: (Rufzeichen, Tonfrequenz über dem jetzigen Dial) – sonst None."""
+        treffer = self.schild_bei(pos)
+        if not treffer or not self.hz:
+            return None
+        df = int(treffer[1]) - int(self.hz)
+        return (treffer[0], df) if 0 <= df <= 6000 else None
+
     def mousePressEvent(self, e):
+        treffer = self._schild_ton(e.pos()) if e.button() == Qt.LeftButton and not e.modifiers() else None
+        if treffer:
+            self.rxClicked.emit(treffer[1])      # Schild einer Station: Rx dorthin – das Funkgerät bleibt, wo es ist
+            e.accept()
+            return
         if e.button() == Qt.LeftButton and self.aktiv and self.von is not None:
             hz, _ = self.fang(e.x())
             if hz:
                 self.frequenzGewaehlt.emit(int(hz), bool(e.modifiers() & Qt.ShiftModifier))
         e.accept()
+
+    def mouseDoubleClickEvent(self, e):
+        treffer = self._schild_ton(e.pos()) if e.button() == Qt.LeftButton else None
+        if treffer:
+            self.rufzeichenDoppelklick.emit(treffer[0], treffer[1])
+            e.accept()
+            return
+        super().mouseDoubleClickEvent(e)
+
+    def mouseMoveEvent(self, e):
+        treffer = self._schild_ton(e.pos())
+        if treffer:
+            self.setCursor(Qt.PointingHandCursor)
+            self.setToolTip(_t("%s · %d Hz\nKlick: Rx dorthin · Doppelklick: QSO beginnen") % treffer)
+        elif self.cursor().shape() != Qt.CrossCursor or self.toolTip() != self._tipp_band:
+            self.setCursor(Qt.CrossCursor)
+            self.setToolTip(self._tipp_band)
+        super().mouseMoveEvent(e)
 
     def wheelEvent(self, e):
         d = e.angleDelta().y()
@@ -1720,8 +1815,17 @@ class BandBild(Bild):
         return None
 
     def _wasserfall_beschriften(self, p, w, y_wf, hw, n, ab3):
-        """Links im Wasserfall: wie lange her (5 s, 10 s …)."""
+        """Links im Wasserfall: wie lange her (5 s, 10 s …); an den Signalen die Stationen."""
         je_s = self.je_s() or self._rate
+        self._zeitmarken(p, w, y_wf, hw, n, ab3, je_s)
+        self._schilder = []
+        if self.rufzeichen_an and self.calls and n > 0:
+            # je Periode höchstens so hoch stapeln, wie bis zur nächsten Periode Platz ist
+            hoehe = self.periode_ms / 1000.0 * je_s * hw / float(n) - 3 if je_s > 0 else None
+            skala = min(hw - 56, 150) >= 60 and w >= 480             # rechts steht die Farbskala (dB)
+            self._rufzeichen_malen(p, w, y_wf, hw, **self._schilder_wie(hoehe, (2, 58 if skala else 2)))
+
+    def _zeitmarken(self, p, w, y_wf, hw, n, ab3, je_s):
         if je_s <= 0 or hw < 60 or w < 480:
             return
         px_je_s = je_s * hw / float(n)
@@ -1926,6 +2030,8 @@ class WasserfallNeu(QWidget):
         # BAND
         b = self.band
         b.frequenzGewaehlt.connect(self._band_klick)
+        b.rxClicked.connect(self._rx_klick)
+        b.rufzeichenDoppelklick.connect(lambda call, f: app.wasserfall_qso(call, f))
         b.geschoben.connect(lambda rasten, schritt: self.abstimmen.emit(max(0, int(app.dial) + rasten * schritt)))
         b.spanneGewaehlt.connect(self._spanne_gewaehlt)
         b.refGeklickt.connect(lambda k: self._ref_menue(k, True))
@@ -1970,6 +2076,8 @@ class WasserfallNeu(QWidget):
         t.rufzeichen_an = bool(m.get("WfCalls", True))
         t.land_an = bool(m.get("WfLand", True))
         t.update()
+        self.band.rufzeichen_an, self.band.land_an = t.rufzeichen_an, t.land_an       # dieselben Schilder im Band
+        self.band.update()
 
     def _bis_gewaehlt(self, hz):
         self.m["WfBis"] = int(hz)
@@ -2343,14 +2451,20 @@ class WasserfallNeu(QWidget):
             self.ton.periode_ms = int(float(getattr(self.app, "TRperiod", 15)) * 1000)
         except (TypeError, ValueError):
             self.ton.periode_ms = 15000
+        self.band.periode_ms = self.ton.periode_ms
         self.band.modus = str(mode or "FT8")
         self.band.update()
 
-    def rufzeichen(self, call, df, t_ms, kat, land="", fahne=None):
+    def rufzeichen(self, call, df, t_ms, kat, land="", fahne=None, dial=None):
+        """Eine dekodierte Station für die Schilder: im Ton-Wasserfall bei ihrer Tonfrequenz, im Band-Spektrum bei
+        Dial + Tonfrequenz (dial: worauf das Funkgerät beim Empfang stand)."""
         self.ton.rufzeichen(call, df, t_ms, kat, land, fahne)
+        self.band.rufzeichen(call, df, t_ms, kat, land, fahne, dial)
 
     def leeren(self):
         self.ton.leeren()
+        self.band.calls = []
+        self.band.update()
 
     def sendet(self, an):
         self.band.sendet = bool(an)

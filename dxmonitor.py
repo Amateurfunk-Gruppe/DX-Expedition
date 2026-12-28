@@ -2095,7 +2095,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
                     code = self.cty.flag(st["lk"]["e"])
                     fahne = self.flag_bild(code) if code else None
                 self.wide.rufzeichen(call, d["df"], int((per + 1) * self.TRperiod * 1000) - 1, kat, land, fahne)
-                self.wfNeu.rufzeichen(call, d["df"], int((per + 1) * self.TRperiod * 1000) - 1, kat, land, fahne)
+                self.wfNeu.rufzeichen(call, d["df"], int((per + 1) * self.TRperiod * 1000) - 1, kat, land, fahne,
+                                      d.get("dial") or self.dial)
 
     # ---------- Empfangenes über einen Neustart behalten (bis 24 Stunden) ----------
     ARCHIV = os.path.join(APPDATA, "Empfangen.json")

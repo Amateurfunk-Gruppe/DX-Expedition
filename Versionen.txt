@@ -3,6 +3,20 @@ WSJT-X DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.3.163  (28.12.2026 17:22)
+  - Neuer Wasserfall, BAND (Band-Spektrum vom Funkgerät): Die dekodierten Stationen stehen jetzt auch hier als
+    Schilder mit Rufzeichen, Fahne und Land – bisher gab es sie nur im Ton-Wasserfall. Im Wasserfall stehen sie
+    an ihrem Signal (Frequenz des Funkgeräts + Tonfrequenz) am Ende ihrer Periode und wandern mit nach unten;
+    in der Ansicht 3D stehen die Stationen der letzten Periode zusätzlich oben über den Graten.
+      · Bei großem SPAN liegen alle Stationen auf wenigen Bildpunkten: Dann stehen die Schilder ohne Land
+        gestapelt, die wichtigsten zuerst (ruft mich, DX-Expedition, neues Land, CQ). Bei kleinem SPAN ist
+        Platz für das Land. Stationen außerhalb des gezeigten Bereichs haben kein Schild.
+      · Klick auf ein Schild: Rx auf diese Station (das Funkgerät bleibt, wo es ist). Doppelklick: QSO beginnen.
+        Klick daneben stimmt wie bisher das Funkgerät ab.
+      · Es gelten dieselben Schalter wie im Ton-Wasserfall (Rufzeichen, Land und Fahne).
+  - Die Liste der Stationen für die Schilder wächst nicht mehr an, solange ein Bild nicht läuft (der
+    Ton-Wasserfall, während BAND gezeigt wird).
+
 v1.3.162  (28.12.2026 14:50)
   - Karte, „Gearbeitet“: Der Hinweis beim Zeigen auf ein Land erscheint jetzt sofort und geht mit dem
     Mauszeiger mit. Bisher kam er erst, wenn die Maus kurz stillstand. Er sagt „Gearbeitet, bestätigt“ oder
