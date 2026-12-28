@@ -8,11 +8,12 @@ Kleine Inseln ohne Umriss bekommen einen Ring an ihrer Position aus der cty.dat.
 import json
 import os
 
-from PyQt5.QtCore import QPointF, QRectF, Qt
+from PyQt5.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt
 from PyQt5.QtGui import QColor, QPainter, QPainterPath, QPen, QPolygonF
-from PyQt5.QtWidgets import QGraphicsItem
+from PyQt5.QtWidgets import QGraphicsItem, QToolTip
 
 import dxm_export
+from dxm_i18n import tr
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 GELB = QColor("#facc15")      # gearbeitet
@@ -44,7 +45,7 @@ def _bestaetigt(r):
     return any(r.get(k, "").upper().startswith(("Y", "V")) for k in ("LOTW_QSL_RCVD", "QSL_RCVD", "EQSL_QSL_RCVD"))
 
 
-def auswerten(cty, pfad, band=""):
+def auswerten(cty, pfad, band="", lang="de"):
     """Gearbeitete Gebiete aus dem ADIF-Log: Präfix -> {name, n, baender, bestaetigt, erst, e}"""
     recs, _ = dxm_export.lesen(pfad)
     aus = {}
@@ -59,7 +60,7 @@ def auswerten(cty, pfad, band=""):
             continue
         key = cty.dxcc_key(lk["e"])
         e = next((x for x in cty.ents if x["p"] == key), lk["e"])
-        d = aus.setdefault(key, {"name": cty.name(e, "de"), "n": 0, "baender": set(), "bestaetigt": False,
+        d = aus.setdefault(key, {"name": cty.name(e, lang), "n": 0, "baender": set(), "bestaetigt": False,
                                  "erst": "", "erst_call": "", "e": e})
         d["n"] += 1
         if b:
@@ -78,12 +79,23 @@ def _bandsort(b):
         return 0
 
 
-def tipp(d):
+TIPP_GELB = "#ca8a04"        # Kästchen im Hinweis: wie auf der Karte, aber auf hellem und dunklem Grund lesbar
+TIPP_GRUEN = "#16a34a"
+
+
+def tipp(d, band="", gruen=True):
+    """Hinweis zu einem Land: gearbeitet – bestätigt oder nicht –, Zahl der QSOs, Bänder, erstes QSO.
+    band: die Karte zeigt nur dieses Band (dann steht es dabei); gruen: bestätigte sind auf der Karte grün."""
     baender = " ".join(sorted(d["baender"], key=_bandsort))
     erst = d["erst"]
     erst = "%s.%s.%s" % (erst[6:8], erst[4:6], erst[:4]) if len(erst) == 8 else erst
-    return ("<b>%s</b><br>%s<br>%d QSO%s · %s<br>zuerst: %s mit %s"
-            % (d["name"], "bestätigt" if d["bestaetigt"] else "gearbeitet, noch nicht bestätigt",
+    if band:
+        stand = ("Gearbeitet auf %s, bestätigt" if d["bestaetigt"] else "Gearbeitet auf %s, nicht bestätigt") % band
+    else:
+        stand = "Gearbeitet, bestätigt" if d["bestaetigt"] else "Gearbeitet, nicht bestätigt"
+    farbe = TIPP_GRUEN if (gruen and d["bestaetigt"]) else TIPP_GELB
+    return ("<b>%s</b><br><span style='color:%s'>■</span> %s<br>%d QSO%s · %s<br>zuerst: %s mit %s"
+            % (d["name"], farbe, stand,
                d["n"], "" if d["n"] == 1 else "s", baender or "–", erst or "–", d["erst_call"] or "–"))
 
 
@@ -100,6 +112,7 @@ class GearbeitetEbene(QGraphicsItem):
         self.punkte = {}      # Präfix -> QPointF für Gebiete ohne Umriss
         self.stil = "beides"
         self.gruen = True
+        self._tipp_an = False     # der Hinweis zum Land ist gerade zu sehen
 
     def boundingRect(self):
         return QRectF(-self.W, 0, 3 * self.W, self.W)
@@ -184,6 +197,33 @@ class GearbeitetEbene(QGraphicsItem):
                 return key
         return None
 
+    # ---------- Hinweis beim Zeigen auf ein Land ----------
+    TIPP_DAUER = 60000        # ms; er verschwindet ohnehin, sobald die Maus das Land verlässt
+
+    def tipp_text(self, key):
+        if not key or key not in self.daten:
+            return ""
+        band = (getattr(self, "legende", None) or (0, 0, ""))[2]
+        return tr(tipp(self.daten[key], band, self.gruen))
+
     def hoverMoveEvent(self, e):
-        key = self.finde(e.pos())
-        self.setToolTip(tipp(self.daten[key]) if key else "")
+        """Der Hinweis erscheint sofort (nicht erst, wenn die Maus eine Weile stillsteht) und bleibt beim Zeiger."""
+        text = self.tipp_text(self.finde(e.pos()))
+        self.setToolTip(text)                 # derselbe Text für den üblichen Weg (Maus steht still)
+        w = e.widget()
+        if not text or w is None or getattr(w.parent(), "taste_unten", False):
+            self.tipp_weg()                   # kein gearbeitetes Land – oder Maustaste gedrückt (Klick, Karte ziehen)
+            return
+        hier = w.mapFromGlobal(e.screenPos())
+        QToolTip.showText(e.screenPos(), text, w, QRect(hier - QPoint(6, 6), QSize(12, 12)), self.TIPP_DAUER)
+        self._tipp_an = True
+
+    def hoverLeaveEvent(self, e):
+        self.setToolTip("")
+        self.tipp_weg()
+        super().hoverLeaveEvent(e)
+
+    def tipp_weg(self):
+        if self._tipp_an:
+            self._tipp_an = False
+            QToolTip.hideText()

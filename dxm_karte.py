@@ -522,9 +522,16 @@ class Ansicht(QGraphicsView):
 
     def mousePressEvent(self, e):
         self._druck = e.pos()
+        self.taste_unten = True                  # bis zum Loslassen (Klick, Karte ziehen): kein Hinweis zum Land
         super().mousePressEvent(e)
 
+    def mouseMoveEvent(self, e):
+        if e.buttons() == Qt.NoButton:
+            self.taste_unten = False             # falls ein Loslassen außerhalb des Fensters nicht ankam
+        super().mouseMoveEvent(e)
+
     def mouseReleaseEvent(self, e):
+        self.taste_unten = False
         super().mouseReleaseEvent(e)
         d = getattr(self, "_druck", None)
         if e.button() == Qt.LeftButton and d is not None and (e.pos() - d).manhattanLength() < 5:
@@ -1595,7 +1602,7 @@ class Karte(QWidget):
         self.gearb.setPopupMode(QToolButton.MenuButtonPopup)
         self.gearb.setToolTip("Alle Länder (DXCC-Gebiete) aus deinem Logbuch auf der Karte zeigen:\n"
                               "gelb = gearbeitet, grün = bestätigt (LoTW, eQSL oder QSL-Karte).\n"
-                              "Maus auf ein Land: wie oft, auf welchen Bändern, erstes QSO.\n"
+                              "Maus auf ein Land: Hinweis, ob bestätigt, wie oft, auf welchen Bändern, erstes QSO.\n"
                               "Pfeil rechts: Darstellung und Band wählen.")
         self.gearb.setStyleSheet("QToolButton{padding:2px 6px} QToolButton:checked{background:#16a34a; color:#ffffff; "
                                  "font-weight:bold; border:1px solid #15803d; border-radius:3px}")
@@ -1632,6 +1639,9 @@ class Karte(QWidget):
         m = self.app.E.m
         an = self.gearb.isChecked()
         self.gearb_ebene.setVisible(an)
+        if not an:
+            self.gearb_ebene.setToolTip("")
+            self.gearb_ebene.tipp_weg()
         if getattr(self, "funkwetter", None) is not None:
             self.funkwetter.platz()               # über der Legende „Gearbeitet“ bzw. ganz unten
         if not an:
@@ -1651,7 +1661,7 @@ class Karte(QWidget):
         self._gearb_stand = stand
         from dxm_gearbeitet import auswerten
         try:
-            daten = auswerten(self.app.cty, pfad, band)
+            daten = auswerten(self.app.cty, pfad, band, getattr(self.app, "lang", "de"))
         except Exception:
             daten = {}
         e = self.gearb_ebene
