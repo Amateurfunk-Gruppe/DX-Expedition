@@ -188,11 +188,12 @@ class Melder(QObject):
 # Hauptfenster
 # ---------------------------------------------------------------------------
 from dxm_qso import SendeSteuerung
+from dxm_frei import FreiSteuerung
 from dxm_js8chat import Js8Steuerung
 import dxm_modi
 
 
-class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, RufzeichenSteuerung):
+class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, FreiSteuerung, RufzeichenSteuerung):
     fehlerHinweis = pyqtSignal()             # ein unerwarteter Fehler steht im Protokoll (auch aus einem Hintergrund-Ablauf)
 
     def __init__(self):
@@ -683,6 +684,7 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, RufzeichenSteuerung)
                 pl.insertWidget(i + 2, self.lq8Button)
                 pl.insertWidget(i + 3, self.js8Button)
                 break
+        self._modus_knoepfe2()
         self.ft8Button.setStyleSheet("QPushButton {background-color: #00ff00; color: #000000; border: 1px solid #32414B; border-radius: 5px; padding: 3px; outline: none;}")
         # Farben der Knöpfe wie in WS 3.2.1
         knopf = "QPushButton:checked {color: #000000; background-color: %s; border-style: outset; border-width: 1px; border-radius: 5px; border-color: black; min-width: 5em; padding: 3px;}"
@@ -848,6 +850,9 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, RufzeichenSteuerung)
             # eigene Liste aus einer früheren Version: die Frequenzen für LQ8 und JS8 einmal nachtragen
             self.E.m["Arbeitsfrequenzen"] = dxm_frequenzen.ergaenzen(self.E.m["Arbeitsfrequenzen"], ("LQ8", "JS8"))
         self.E.m["FreqLQ8JS8"] = True
+        if self.E.m.get("Arbeitsfrequenzen") and not self.E.m.get("FreqFrei"):
+            self.E.m["Arbeitsfrequenzen"] = dxm_frequenzen.ergaenzen(self.E.m["Arbeitsfrequenzen"], dxm_modi.FREI)
+        self.E.m["FreqFrei"] = True
         dxm_frequenzen.setzen(self.E.m.get("Arbeitsfrequenzen"), self.cfg("Region", "ALL"))
         self._bandliste_fuellen()
         self.bandComboBox.activated.connect(self._bandliste_gewaehlt)
@@ -976,8 +981,62 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, RufzeichenSteuerung)
 
     # ---------- Betriebsarten (FT8, FT4, MSK144, Q65, JT65, JT9, JT4, FST4, FST4W, WSPR) ----------
     MODUS_FARBE = dict(dxm_modi.FARBE)
+    # zweite Spalte der Betriebsarten-Knöpfe, rechts neben H, FT8 … JT65 (Zeile für Zeile)
+    MODUS_SPALTE2 = ("JTTY", "PSK31", "RTTY", "SSTV", "JT9", "JT4", "FST4", "FST4W", "WSPR")
+
+    def _modus_knoepfe2(self):
+        """Knöpfe für die Betriebsarten der zweiten Spalte anlegen; ihren Platz bekommen sie in _linke_spalte_umbauen."""
+        for name in self.MODUS_SPALTE2:
+            b = QPushButton(name, self.ft4Button.parentWidget())
+            b.hide()
+            setattr(self, name.lower() + "Button", b)
+
+    def _uhr_breite(self):
+        """(Breite des Textes der Uhr in ihrer gewohnten Schrift, Breite des Feldes mit Rand)."""
+        from PyQt5.QtGui import QFontMetrics
+        import dxm_i18n
+        f = QFont("Arial")
+        f.setBold(True)
+        f.setPixelSize(dxm_anzeige.UHR_PX)
+        t = self.labUTC.text()
+        if not t or "<" in t or len(t) > 40:        # noch der Platzhalter aus der Vorlage: mit einem Muster rechnen
+            t = "2026 Dec 29   10:33:03" if dxm_i18n.aktiv() else "29.12.2026   10:33:03"
+        text = QFontMetrics(f).horizontalAdvance(t) or 1
+        return text, text + 22
+
+    def _modus_knopfbreite(self):
+        """Alle Betriebsarten-Knöpfe gleich breit – und nur so breit, wie die längste Aufschrift braucht.
+        Den Platz für die zweite Spalte gibt der Block mit Frequenz, DX-Rufzeichen und Uhr ab: Er ist breiter, als
+        sein Inhalt braucht. Rechts davon bleibt alles, wo es ist."""
+        from PyQt5.QtWidgets import QSizePolicy
+        knoepfe = [getattr(self, n, None) for n in ["houndButton"] + list(self.MODUS_KNOPF.values())]
+        knoepfe = [b for b in knoepfe if b is not None]
+        if not knoepfe or getattr(self, "_linke_spalte", None) is None:
+            return
+        breite = max(b.fontMetrics().horizontalAdvance(b.text().replace("&", "")) for b in knoepfe) + 12
+        for b in knoepfe:
+            b.setFixedWidth(breite)
+        mehr = 2 * breite + 5 - self.ft2Button.sizeHint().width()      # so viel breiter als die eine Spalte von früher
+        if mehr > 0:
+            # Die Uhr bestimmte bisher die Mindestbreite des Blocks. Sie darf um dieses Stück schmaler werden
+            # (ihre Schrift passt sich an, falls das Feld einmal schmaler ist als der Text).
+            self.labUTC.setSizePolicy(QSizePolicy.Ignored, self.labUTC.sizePolicy().verticalPolicy())
+            self.labUTC.setMinimumWidth(max(160, self._uhr_breite()[1] - mehr))
+            # Der Block und der Teil rechts davon teilen sich die Breite bisher 2 : 5. Der Anteil des Blocks wird um so viel
+            # kleiner, dass der rechte Teil so breit bleibt wie ohne die zweite Spalte (gerechnet für ein übliches Fenster;
+            # bei anderen Breiten weicht es um wenige Bildpunkte ab).
+            from PyQt5.QtWidgets import QGridLayout
+            gl = next((g for g in self.findChildren(QGridLayout) if g.indexOf(self.labDialFreq) >= 0), None)
+            if gl is not None and gl.columnCount() >= 7:
+                anteil = int(round(500 * (2.0 - 7.0 * mehr / (1600.0 + mehr))))
+                gl.setColumnStretch(4, anteil)
+                gl.setColumnStretch(5, anteil)
+                gl.setColumnStretch(6, 5000)
+
     MODUS_KNOPF = {"FT8": "ft8Button", "FT4": "ft4Button", "FT2": "ft2Button", "LQ8": "lq8Button", "JS8": "js8Button",
-                   "MSK144": "msk144Button", "Q65": "q65Button", "JT65": "jt65Button"}
+                   "MSK144": "msk144Button", "Q65": "q65Button", "JT65": "jt65Button", "JTTY": "jttyButton",
+                   "PSK31": "psk31Button", "RTTY": "rttyButton", "SSTV": "sstvButton", "JT9": "jt9Button", "JT4": "jt4Button",
+                   "FST4": "fst4Button", "FST4W": "fst4wButton", "WSPR": "wsprButton"}
 
     def _rr73_umschalten(self):
         """Doppelklick auf Tx4 (Knopf oder Auswahlpunkt) wechselt zwischen RRR und RR73 – wie WSJT-X."""
@@ -989,6 +1048,7 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, RufzeichenSteuerung)
     def _modi_einrichten(self):
         from PyQt5.QtWidgets import QComboBox
         self._js8_einrichten()
+        self._frei_einrichten()
         # Periode und Untermodus als Auswahllisten an der Stelle der WSJT-X-Felder
         self.cbTR = QComboBox()
         self.cbTR.setToolTip("Periode (T/R) in Sekunden")
@@ -1025,6 +1085,14 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, RufzeichenSteuerung)
                         liste = wdg.actions()
                         i = liste.index(vor)
                         wdg.insertAction(liste[i + 1] if i + 1 < len(liste) else None, a)
+        for name, nach in (("JTTY", "WSPR"), ("PSK31", "JTTY"), ("RTTY", "PSK31"), ("SSTV", "RTTY")):
+            a = QAction(name, self)
+            setattr(self, "action" + name, a)
+            for wdg in getattr(self, "action" + nach).associatedWidgets():
+                if isinstance(wdg, QMenu):
+                    liste = wdg.actions()
+                    i = liste.index(getattr(self, "action" + nach))
+                    wdg.insertAction(liste[i + 1] if i + 1 < len(liste) else None, a)
         self._mitlesen_menue()
         grp = QActionGroup(self)
         for m in dxm_modi.REIHENFOLGE:
@@ -1042,6 +1110,10 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, RufzeichenSteuerung)
                 b.clicked.connect(lambda _=False, m=m: self.modus_setzen(m))
         self.lq8Button.setToolTip("Betriebsart LQ8 (15 s, QSO in vier Schritten) – lq8.org")
         self.js8Button.setToolTip("Betriebsart JS8 (freier Text wie in JS8Call)")
+        self.jttyButton.setToolTip("JTTY: schreiben wie in RTTY, aber für schwache Signale (neu in WSJT-X 3.2)")
+        self.psk31Button.setToolTip("PSK31: schreiben von Hand, sehr schmales Signal")
+        self.rttyButton.setToolTip("RTTY: Funkfernschreiben, 45 Baud, 170 Hz Shift")
+        self.sstvButton.setToolTip("SSTV: Bilder empfangen und senden")
         if getattr(self, "actionEcho", None) is not None:
             self.actionEcho.setEnabled(False)
         self.modus_setzen(self.E.m.get("Mode") or "FT8", start=True)
@@ -1147,6 +1219,7 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, RufzeichenSteuerung)
         if not hasattr(self, "sender"):
             return
         self.js8_abbrechen(still=True)
+        self.frei_abbrechen()
         if self.sender.laeuft() and not self.tuneButton.isChecked():
             self._tx_neu = False
             self.sender.anhalten()
@@ -1223,9 +1296,10 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, RufzeichenSteuerung)
         if a is not None:
             a.setChecked(True)
         self.js8_bedienung(mode)                         # JS8: Chat-Seite statt Tx-Felder; LQ8: vier Schritte
+        self.frei_bedienung(mode)                        # JTTY, PSK31, RTTY, SSTV: eigene Fenster
         if not dxm_modi.decoder_vorhanden(mode):
-            if mode in ("LQ8", "JS8"):
-                self.status("%s: der Decoder fehlt im Ordner „decoder“ (%s)." % (mode, "dxm_lq" if mode == "LQ8" else "dxm_js8"),
+            if mode in ("LQ8", "JS8", "JTTY"):
+                self.status("%s: der Decoder fehlt im Ordner „decoder“ (%s)." % (mode, {"LQ8": "dxm_lq", "JS8": "dxm_js8"}.get(mode, "dxm_jtty")),
                             15000)
             else:
                 self.status("%s: Decoder nicht gefunden – bitte WS oder WSJT-X installieren (jt9.exe)." % mode, 15000)
@@ -1235,12 +1309,9 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, RufzeichenSteuerung)
                 f = dxm_modi.frequenz(mode, band_of(self.dial))
                 if f and f != self.dial:
                     self.setze_dial(f)
-                if self.E.m.get("BandWechselLoeschen", True):
-                    self.decodedTextBrowser.erase()
-                    self.decodedTextBrowser2.erase()
-                    self.last_period = None
+                self.last_period = None                     # die Listen bleiben stehen; nur ein anderes Band leert sie
             self.genStdMsgs(schritt=False)
-            self.status("Betriebsart %s · T/R %g s" % (mode, tr), 5000)
+            self.status("Betriebsart %s" % mode if mode in dxm_modi.FREI else "Betriebsart %s · T/R %g s" % (mode, tr), 5000)
             if halten and mode != "JS8":
                 self.segment_hinweis()
         if hasattr(self, "kontest_anzeige"):
@@ -1292,6 +1363,8 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, RufzeichenSteuerung)
         self.rx_freq = v
         self.E.m["RxFreq"] = str(v)
         self.empfang_einstellen()
+        if getattr(self, "_frei_an", False):
+            self._frei_einst()
         if self.wide:
             self.wide.marker(self.rx_freq, self.tx_freq)
             self.wfNeu.marker(self.rx_freq, self.tx_freq)
@@ -1512,6 +1585,19 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, RufzeichenSteuerung)
                               int(s.get("df", df)), s.get("mode") or self.mode, s["msg"])
         self.zeile_uebernehmen(line)
 
+    def _zurueck_auf_frequenz(self, m, df, mode):
+        """Zeile einer anderen Betriebsart, gehört vor dem Umschalten auf deren eigener Frequenz (FT8 auf 28,074 MHz,
+        jetzt JS8 auf 28,078 MHz): das Funkgerät dorthin zurückstellen – sonst ginge der Ruf auf die falsche Frequenz."""
+        hms = m.group(1).replace(":", "")
+        for x in reversed(getattr(self, "_archiv", [])):
+            if (x.get("mode") == mode and int(x.get("df", -1)) == df
+                    and time.strftime("%H%M%S", time.gmtime(x.get("ts", 0) / 1000.0)) == hms):
+                f = int(x.get("dial") or 0)
+                if f and abs(f - int(self.dial)) > 500 and band_of(f) == band_of(int(self.dial)):
+                    self._modus_wechsel_ruhe()
+                    self.setze_dial(f)
+                return
+
     def zeile_uebernehmen(self, line, mods=Qt.NoModifier):
         """Eine Zeile aus Bandaktivität / Rx-Frequenz übernehmen (Knopf „Übernehmen“ im Info-Fenster):
         Rufzeichen, Locator, Rapport, Frequenz, Periode und Tx-Schritt wie beim Doppelklick in WSJT-X."""
@@ -1528,6 +1614,8 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, RufzeichenSteuerung)
         msg = " ".join(re.split(r"\s{2,}", m.group(6).strip())[0].split())
         from widgets.displaytext import de_call_and_grid, GRID_RE
         call, grid = de_call_and_grid(msg)
+        if zm != self.mode and zm in dxm_modi.MODI:
+            self._zurueck_auf_frequenz(m, df, zm)
         if zm == "JS8":
             # JS8 ist freier Text: in den Chat wechseln statt einen QSO-Ablauf zu beginnen
             if call and call == self.my_call:
@@ -1566,6 +1654,7 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, RufzeichenSteuerung)
         exe = lambda: os.environ.get("DXM_DECODER") or os.path.join(HIER, "decoder", "dxm_ft8.exe" if os.name == "nt" else "dxm_ft8")
         self.empfang = dxm_empfang.Empfaenger(exe, self.melder, log)
         self.empfang.nf_setzen(self.nfRegler.value() / 10.0)
+        self.empfang.direkt = self.frei.ton
         try:
             import dxm_psk
             self.psk = dxm_psk.PskReporter(log)
@@ -2967,8 +3056,10 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, RufzeichenSteuerung)
         if not self.E.m.get("AnzeigeStilV2"):           # einmalig: neue Vorgabe „Automatisch“
             self.E.m["AnzeigeStilV2"] = True
             self.E.m["AnzeigeStil"] = "auto"
+        self._uhr_px = dxm_anzeige.UHR_PX
         self.labUTC.setStyleSheet(dxm_anzeige.uhr_qss(self.E.m.get("AnzeigeStil", dxm_anzeige.VORGABE),
                                                       bool(self.E.m.get("Dunkel"))))
+        self.labUTC.installEventFilter(self)
         self.labUTC.setMinimumHeight(50)
         self.labUTC.setToolTip("Datum und Uhrzeit in UTC\nRechte Maustaste: Aussehen der Anzeige")
         self.labDialFreq.setToolTip("Mausrad: Frequenz in 1-kHz-Schritten verstellen\nRechte Maustaste: Aussehen der Anzeige")
@@ -3008,7 +3099,12 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, RufzeichenSteuerung)
         reihe = QHBoxLayout()
         reihe.setSpacing(6)
         reihe.addLayout(teile["verticalLayout_11"], 1)
-        reihe.addLayout(teile["verticalLayout_15"])
+        zweite = QVBoxLayout()                      # zweite Spalte der Betriebsarten, Abstand wie zwischen den Zeilen
+        beide = QHBoxLayout()
+        beide.setSpacing(5)
+        beide.addLayout(teile["verticalLayout_15"])
+        beide.addLayout(zweite)
+        reihe.addLayout(beide)
         spalte.addLayout(reihe, 1)
         gl.addLayout(spalte, 0, 2, 3, 2)
         self._linke_spalte = spalte
@@ -3026,6 +3122,16 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, RufzeichenSteuerung)
                 w.setSizePolicy(w.sizePolicy().horizontalPolicy(), QSizePolicy.Expanding)
                 w.setMinimumHeight(26)
                 w.setMaximumHeight(46)
+        zweite.setSpacing(5)
+        for name in self.MODUS_SPALTE2:
+            w = getattr(self, name.lower() + "Button", None)
+            if w is not None:
+                w.setSizePolicy(w.sizePolicy().horizontalPolicy(), QSizePolicy.Expanding)
+                w.setMinimumHeight(26)
+                w.setMaximumHeight(46)
+                zweite.addWidget(w)
+                w.show()
+        self._modus_knopfbreite()
 
     def _freq_schrift(self, px):
         """Frequenzanzeige: Arial fett in px Bildpunkten, Farben nach Anzeige-Stil (rot außerhalb des Bandes)."""
@@ -3044,7 +3150,7 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, RufzeichenSteuerung)
         px = getattr(self, "_freq_px", None) or 36
         self._freq_px = None
         self._freq_schrift(px)
-        self.labUTC.setStyleSheet(dxm_anzeige.uhr_qss(st, bool(self.E.m.get("Dunkel"))))
+        self.labUTC.setStyleSheet(dxm_anzeige.uhr_qss(st, bool(self.E.m.get("Dunkel")), getattr(self, "_uhr_px", dxm_anzeige.UHR_PX)))
 
     def _anzeige_menue(self, lab, pos):
         from PyQt5.QtWidgets import QActionGroup, QMenu
@@ -3072,6 +3178,12 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, RufzeichenSteuerung)
             breite100 = QFontMetrics(f).horizontalAdvance(l.text() or "28.074.00") or 1
             px = int(min((l.height() - 8) * 0.78, (l.width() - 30) * 100.0 / breite100))
             self._freq_schrift(max(22, min(64, px)))
+        if obj is getattr(self, "labUTC", None) and e.type() == _E.Resize:
+            # Uhr: Schrift wie gewohnt; nur wenn das Feld schmaler ist als der Text, wird sie kleiner
+            px = max(14, min(dxm_anzeige.UHR_PX, int((self.labUTC.width() - 24) * dxm_anzeige.UHR_PX / float(self._uhr_breite()[0]))))
+            if px != getattr(self, "_uhr_px", dxm_anzeige.UHR_PX):
+                self._uhr_px = px
+                self.anzeige_stil()
         if obj is getattr(self, "labDialFreq", None) and e.type() == _E.Wheel:
             schritte = e.angleDelta().y() // 120 or (1 if e.angleDelta().y() > 0 else -1)
             self.setze_dial(max(0, self.dial + 1000 * schritte))
@@ -3632,6 +3744,8 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, RufzeichenSteuerung)
             self.mitte.farben(grund, hover)
             self.js8Hoch.farben(grund, hover)
         self._rahmen_stil(dunkel)
+        if getattr(self, "freiText", None) is not None:
+            self.frei_stil()
         if hasattr(self, "ziehLeiste"):
             self.ziehLeiste.update()
 
@@ -3827,6 +3941,8 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, RufzeichenSteuerung)
 
     def closeEvent(self, e):
         self._beenden = True
+        if getattr(self, "frei", None) is not None:
+            self.frei.beenden()                 # Decoder für JTTY beenden
         if getattr(self, "udp", None):
             try:
                 self.udp.schliessen()
@@ -4359,6 +4475,8 @@ def schrift_setzen(app, w):
     app.setFont(f)
     if qss:
         app.setStyleSheet(qss)
+    if hasattr(w, "_modus_knopfbreite"):
+        w._modus_knopfbreite()                      # die Knöpfe richten sich nach der Breite der Aufschrift
 
 
 def main():

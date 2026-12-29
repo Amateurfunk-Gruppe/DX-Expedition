@@ -25,8 +25,10 @@ PERIODE = 15.0
 def adif_mode(m):
     """ADIF 3.1: FT4, Q65, FST4, FST4W und JS8 sind Untermodi von MFSK (so loggt auch WSJT-X). LQ8 steht noch nicht
     in der ADIF-Liste; lq8.org gibt dafür ebenfalls MFSK mit Submode LQ8 vor."""
-    if m in ("FT4", "FT2", "Q65", "FST4", "FST4W", "JS8", "LQ8"):
+    if m in ("FT4", "FT2", "Q65", "FST4", "FST4W", "JS8", "LQ8", "JTTY"):
         return "MFSK", m
+    if m == "PSK31":
+        return "PSK", m
     return m, ""
 
 
@@ -1235,6 +1237,8 @@ class SendeSteuerung:
         self._benutzer()
         if getattr(self, "_js8_schlange", None):
             self.js8_abbrechen()                # mehrteilige JS8-Nachricht: der Rest geht nicht mehr hinaus
+        if getattr(self, "frei", None) is not None and not getattr(self, "_frei_sendet", None):
+            self.frei_abbrechen()
         self.autoButton.setChecked(False)
         self.tuneButton.setChecked(False)
         self._tx_neu = False
@@ -1285,6 +1289,11 @@ class SendeSteuerung:
             return
         if getattr(self, "mode", "FT8") == "JS8":
             return self._js8_takt()
+        import dxm_modi
+        if self.mode in dxm_modi.FREI:          # JTTY, PSK31, RTTY, SSTV: kein Zeittakt, gesendet wird von Hand
+            if self.autoButton.isChecked():
+                self.autoButton.setChecked(False)
+            return
         jetzt = dxm_zeit.jetzt()
         plen = float(getattr(self, "TRperiod", PERIODE) or PERIODE)
         per = int(jetzt // plen)
@@ -1763,13 +1772,20 @@ class SendeSteuerung:
         lab.setToolTip(dxm_i18n.tr(kopf) + "\n\n" + dxm_i18n.tr(self.SWR_TIPP))
 
     def _tx_beginn(self, gesendet):
-        self._tx_msg_gesendet = gesendet
-        self._rapport_gesendet(gesendet)
+        frei = getattr(self, "_frei_sendet", None) is not None and not self.tuneButton.isChecked()
+        if not frei:
+            self._tx_msg_gesendet = gesendet
+            self._rapport_gesendet(gesendet)
         if getattr(self, "schutz", None):
             self.schutz.swr_start()
         self._swr_start()
         if getattr(self, "schutz", None) and not self.tuneButton.isChecked():
             self.schutz.tx_start()
+        if frei:
+            self._frei_tx_beginn(gesendet)
+            self.tx_status_label.setText(" Tx: %s " % self._frei_sendet[0])
+            self.tx_status_label.setStyleSheet("QLabel{color: #000000; background-color: #ffff33}")
+            return
         if not self.tuneButton.isChecked():
             # JS8: PTT und Signal werden kurz vor dem Periodenanfang vorbereitet – es zählt die Periode des Tons
             wann = max(dxm_zeit.jetzt(), getattr(self, "_js8_tx_ab", 0)) if getattr(self, "mode", "") == "JS8" else dxm_zeit.jetzt()
@@ -1800,6 +1816,8 @@ class SendeSteuerung:
         if self.tuneButton.isChecked():
             self.tuneButton.setChecked(False)
             return
+        if getattr(self, "_frei_sendet", None) is not None:
+            return self._frei_tx_ende(abgebrochen)
         if getattr(self, "mode", "FT8") == "JS8":
             return self._js8_tx_ende(abgebrochen)
         if getattr(self, "_tx_neu", False):

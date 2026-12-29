@@ -7,6 +7,7 @@ Was ist das?
     dxm_tx.exe    Sendesignale der Betriebsarten von WSJT-X
     dxm_lq.exe    LQ8: Decoder und Sendesignal (Bibliothek lq_lib, lq8.org)
     dxm_js8.exe   JS8: Decoder und Sendesignal (aus dem Quelltext von JS8Call)
+    dxm_jtty.exe  JTTY: Decoder und Tonfolge (aus dem Quelltext von WSJT-X)
   Empfang aller übrigen Betriebsarten erledigt der Original-Decoder jt9.exe bzw. wsprd.exe aus
   der installierten WS- oder WSJT-X-Version (wird automatisch gesucht).
 
@@ -66,6 +67,14 @@ JS8 (dxm_js8.exe)
   Der dB-Wert ist der von JS8Call (gleiche Formel). Er liegt bei gleichem Signal unter dem von FT8.
   js8_woerter.dat: das Wörterbuch aus jsc_map.cpp und jsc_list.cpp von JS8Call in kompakter Form
   (bauen/jscdump.cpp schreibt es aus dem Quelltext, bauen/jsc_packen.py verdichtet es).
+
+JTTY (dxm_jtty.exe)
+  dxm_jtty tx "TEXT"   Ausgabe: SENT, FRAMES, TONES (Töne 0-3, 31,25 Baud, Abstand 31,25 Hz) oder FEHLER
+  dxm_jtty rx          läuft mit, bekommt den Ton über die Standardeingabe und meldet jede Neuigkeit als Zeile
+                       U|Nummer|Stand|Hz|dB|Beginn|Text   (Aufbau der Eingabe: Quelltext/dxm_jtty.f90)
+  Quelle: WSJT-X, github.com/WSJTX/wsjtx, Stand v3.3.0-beta14 vom 22.12.2026, Ordner lib/jtty, unverändert.
+  Bauen: bauen/bauen_jtty.py (Anleitung am Anfang der Datei). Braucht libfftw3f-3.dll neben sich.
+  PSK31, RTTY und SSTV rechnet das Programm selbst (dxm_textmodem.py, dxm_sstv.py).
 
 Dateien
   dxm_tx.exe          Sender für FT8, FT4, FST4, FST4W, Q65, JT65, JT9, JT4, WSPR, MSK144:

@@ -1,0 +1,961 @@
+# -*- coding: utf-8 -*-
+"""Betriebsarten ohne Zeittakt: JTTY, PSK31, RTTY (schreiben von Hand) und SSTV (Bilder).
+
+FT8 und Verwandte arbeiten in festen Perioden; hier wird durchgehend empfangen, gesendet wird sofort auf Knopfdruck.
+- FreiEmpfang: nimmt den laufenden Ton (12000 Hz) entgegen und reicht ihn an das passende Verfahren weiter
+  (dxm_textmodem, dxm_sstv, decoder/dxm_jtty) – in einem eigenen Thread.
+- FreiSteuerung: Teil des Hauptfensters – die Fenster anstelle von Bandaktivität und Rx-Frequenz, Senden, Loggen.
+"""
+import os
+import queue
+import re
+import struct
+import subprocess
+import threading
+import time
+
+import numpy as np
+
+from PyQt5.QtCore import QObject, QSize, Qt, QTimer, QUrl, pyqtSignal
+from PyQt5.QtGui import (QColor, QDesktopServices, QFont, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap, QTextBlockFormat,
+                         QTextCharFormat, QTextCursor)
+from PyQt5.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+                             QListWidgetItem, QPlainTextEdit, QProgressBar, QPushButton, QSizePolicy, QSlider, QSplitter,
+                             QStackedWidget, QVBoxLayout, QWidget)
+
+import dxm_i18n
+import dxm_modi
+import dxm_sstv
+import dxm_textmodem
+import dxm_zeit
+from dxm_js8chat import Eingabefeld
+
+TEXTARTEN = ("JTTY", "PSK31", "RTTY")
+MAKROS = [("CQ", "CQ CQ CQ de %M %M %M pse k"), ("Anruf", "%H de %M %M k"), ("Rapport", "%H de %M ur 599 599 loc %G hw? k"),
+          ("73", "%H de %M tnx QSO 73 sk"), ("Station", "%H de %M "), ("QRZ?", "QRZ? de %M k")]
+RUF_RE = re.compile(r"^(?=.*\d)(?=.*[A-Z])(?:[A-Z0-9]{1,4}/)?[A-Z0-9]{1,3}\d[A-Z0-9]{0,3}[A-Z](?:/[A-Z0-9]{1,4})?$")
+
+
+# --------------------------------------------------------------------------- Empfang
+class FreiEmpfang(QObject):
+    """Ereignisse (Signal neu): ("text", str) · ("jtty", nr, stand, hz, db, text) · ("sstv", Meldung) · ("fehler", text)"""
+    neu = pyqtSignal(object)
+
+    def __init__(self, log=print):
+        super().__init__()
+        self.log = log
+        self.schlange = queue.Queue()
+        self.mode = ""
+        self.modem = None
+        self.guete = 0.0
+        self.freq = 0.0
+        self._proc = None
+        self._e = {"f": 1500.0, "nachziehen": True, "sperre": 30, "umkehr": False}
+        self._wartend = 0
+        self._stumm = False
+        threading.Thread(target=self._lauf, daemon=True).start()
+
+    # ----- vom Programm -----
+    def betriebsart(self, mode):
+        self.schlange.put(("mode", mode if mode in dxm_modi.FREI else ""))
+
+    def einstellen(self, **k):
+        self._e.update(k)
+        self.schlange.put(("einst", dict(self._e)))
+
+    def stumm(self, an):
+        """Beim Senden: der eigene Ton wird nicht mitgelesen."""
+        self._stumm = bool(an)
+
+    def von_hand(self, name):
+        self.schlange.put(("hand", name))
+
+    def abbrechen(self):
+        self.schlange.put(("schluss", None))
+
+    def ton(self, werte):
+        """Aus dem Empfangs-Thread: neue Abtastwerte (array('h'))."""
+        if self.mode and self._wartend < 12000 * 60:        # kommt der Rechner nicht nach: auslassen statt aufstauen
+            self._wartend += len(werte)
+            self.schlange.put(("ton", bytes(werte.tobytes())))
+
+    # ----- eigener Thread -----
+    def _lauf(self):
+        while True:
+            art, d = self.schlange.get()
+            try:
+                if art == "ton":
+                    self._wartend -= len(d) // 2
+                    self._ton(d)
+                elif art == "mode":
+                    self._umstellen(d)
+                elif art == "einst":
+                    self._einst(d)
+                elif art == "hand" and isinstance(self.modem, dxm_sstv.Empfang):
+                    if self.modem.art is not None:
+                        self.neu.emit(("sstv", self.modem.abbrechen()))
+                    self.neu.emit(("sstv", self.modem.von_hand(d)))
+                elif art == "schluss" and isinstance(self.modem, dxm_sstv.Empfang):
+                    m = self.modem.abbrechen()
+                    if m:
+                        self.neu.emit(("sstv", m))
+            except RuntimeError:                            # Programm wird gerade beendet
+                return
+            except Exception as ex:
+                self.log("%s: %s" % (self.mode or "Empfang", ex))
+
+    def _umstellen(self, mode):
+        if mode == self.mode:
+            return
+        self._jtty_ende()
+        self.modem, self.guete = None, 0.0
+        self.mode = mode
+        e = self._e
+        if mode == "PSK31":
+            self.modem = dxm_textmodem.PskEmpfang(e["f"], e["nachziehen"], e["sperre"])
+        elif mode == "RTTY":
+            self.modem = dxm_textmodem.RttyEmpfang(e["f"], e["nachziehen"], e["sperre"], e["umkehr"])
+        elif mode == "SSTV":
+            self.modem = dxm_sstv.Empfang()
+        elif mode == "JTTY":
+            self._jtty_start()
+
+    def _einst(self, e):
+        m = self.modem
+        if self.mode in ("PSK31", "RTTY") and m is not None:
+            m.nachziehen, m.sperre = e["nachziehen"], e["sperre"]
+            m.frequenz(e["f"])
+            if self.mode == "RTTY":
+                m.umkehren(e["umkehr"])
+        elif self.mode == "JTTY":
+            self._jtty_rahmen(struct.pack("<5i", -1, 200, 2900, int(e["f"]), 50))
+
+    def _ton(self, roh):
+        x = np.frombuffer(roh, dtype="<i2")
+        if self._stumm:
+            if self.mode != "JTTY":
+                return
+            x = np.zeros(len(x), dtype="<i2")               # die Zeit muss in JTTY weiterlaufen
+        if self.mode == "JTTY":
+            for i in range(0, len(x), 8000):
+                s = x[i:i + 8000]
+                self._jtty_rahmen(struct.pack("<i", len(s)) + s.tobytes())
+        elif self.mode == "SSTV":
+            for m in self.modem.ton(x):
+                if m[0] == "zeilen":
+                    m = ("zeilen", m[1], m[2].copy())
+                self.neu.emit(("sstv", m))
+            self.guete = 100.0 * getattr(self.modem, "sync_guete", 0.0) if self.modem.art is not None else 0.0
+        elif self.modem is not None:
+            t = self.modem.ton(x)
+            self.guete, self.freq = self.modem.guete, self.modem.f
+            if t:
+                self.neu.emit(("text", t))
+
+    # ----- JTTY: decoder/dxm_jtty läuft mit -----
+    def _jtty_start(self):
+        exe = dxm_modi.jtty_exe()
+        if not exe:
+            self.neu.emit(("fehler", "JTTY: decoder/dxm_jtty.exe fehlt."))
+            return
+        self._proc = subprocess.Popen([exe, "rx"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                      creationflags=0x08000000 if os.name == "nt" else 0)
+        threading.Thread(target=self._jtty_lesen, args=(self._proc,), daemon=True).start()
+        self._einst(self._e)
+
+    def _jtty_rahmen(self, daten):
+        p = self._proc
+        if p is None:
+            return
+        try:
+            p.stdin.write(daten)
+            p.stdin.flush()
+        except (OSError, ValueError):
+            self._proc = None
+            if self.mode == "JTTY":
+                self.log("JTTY: der Decoder wurde beendet, neuer Start")
+                time.sleep(1.0)
+                self._jtty_start()
+
+    def _jtty_lesen(self, p):
+        try:
+            for z in p.stdout or ():
+                t = z.decode("latin-1").rstrip("\r\n").split("|", 6)
+                if len(t) == 7 and t[0] == "U" and p is self._proc:
+                    self.neu.emit(("jtty", int(t[1]), int(t[2]), float(t[3]), int(t[4]), t[6].strip()))
+        except (OSError, ValueError, RuntimeError):
+            pass
+
+    def _jtty_ende(self):
+        p, self._proc = self._proc, None
+        if p is not None:
+            try:
+                p.stdin.close()
+                p.wait(timeout=2)
+            except (OSError, subprocess.TimeoutExpired):
+                p.kill()
+
+    def beenden(self):
+        self._jtty_ende()
+
+
+def jtty_toene(text):
+    """Text (höchstens 80 Zeichen) → (gesendeter Text, Töne)."""
+    exe = dxm_modi.jtty_exe()
+    if not exe:
+        raise RuntimeError("Senden in JTTY braucht decoder/dxm_jtty.exe")
+    r = subprocess.run([exe, "tx", text], capture_output=True, text=True, timeout=20, encoding="latin-1",
+                       creationflags=0x08000000 if os.name == "nt" else 0)
+    d = dict(z.split(" ", 1) for z in r.stdout.splitlines() if " " in z)
+    if r.returncode or "TONES" not in d:
+        raise RuntimeError("JTTY: „%s“ lässt sich nicht senden" % text)
+    return d.get("SENT", text).strip(), [int(x) for x in d["TONES"].split()]
+
+
+def jtty_stuecke(text, laenge=60):
+    """Langen Text an Wortgrenzen teilen: eine JTTY-Nachricht fasst höchstens 80 Zeichen."""
+    aus, zeile = [], ""
+    for w in dxm_textmodem.ohne_umlaute(text).split():
+        while len(w) > laenge:
+            if zeile:
+                aus.append(zeile)
+                zeile = ""
+            aus.append(w[:laenge])
+            w = w[laenge:]
+        if zeile and len(zeile) + 1 + len(w) > laenge:
+            aus.append(zeile)
+            zeile = w
+        else:
+            zeile = (zeile + " " + w).strip()
+    return aus + ([zeile] if zeile else [])
+
+
+def text_welle(mode, text, f, umkehr=False):
+    """(gesendeter Text, Ton) für eine der Tastatur-Betriebsarten."""
+    if mode == "PSK31":
+        t = dxm_textmodem.ohne_umlaute(text)
+        return t, dxm_textmodem.psk_welle(t + "\n", f)
+    if mode == "RTTY":
+        t = dxm_textmodem.ohne_umlaute(text).upper()
+        return t, dxm_textmodem.rtty_welle("\n" + t + "\n", f, umkehr)
+    raus, wellen = [], []
+    for s in jtty_stuecke(text):
+        t, toene = jtty_toene(s)
+        raus.append(t)
+        wellen += [dxm_textmodem.jtty_welle(toene, f), np.zeros(9600, dtype=np.float32)]
+    return " ".join(raus), np.concatenate(wellen)
+
+
+# --------------------------------------------------------------------------- Bilder
+def qbild(a):
+    a = np.ascontiguousarray(a)
+    return QImage(a.data, a.shape[1], a.shape[0], 3 * a.shape[1], QImage.Format_RGB888).copy()
+
+
+def feld(q):
+    """QImage → Feld Höhe × Breite × 3."""
+    q = q.convertToFormat(QImage.Format_RGB888)
+    p = q.constBits()
+    p.setsize(q.byteCount())
+    return np.frombuffer(p, np.uint8).reshape(q.height(), q.bytesPerLine())[:, :q.width() * 3].reshape(q.height(), q.width(), 3).copy()
+
+
+def sendebild(quelle, art, oben, unten):
+    """Bild auf die Größe der Bildart bringen (mittig zugeschnitten) und beschriften."""
+    q = QImage(art.breite, art.hoehe, QImage.Format_RGB888)
+    q.fill(QColor("#1e3a5f"))
+    p = QPainter(q)
+    p.setRenderHints(QPainter.Antialiasing | QPainter.TextAntialiasing | QPainter.SmoothPixmapTransform)
+    if quelle is not None and not quelle.isNull():
+        s = quelle.scaled(art.breite, art.hoehe, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
+        p.drawImage((art.breite - s.width()) // 2, (art.hoehe - s.height()) // 2, s)
+    for text, wo in ((oben, 0), (unten, 1)):
+        text = " ".join(text.split())
+        if not text:
+            continue
+        f = QFont("Arial")
+        f.setBold(True)
+        g = art.hoehe // 9
+        while g > 8:
+            f.setPixelSize(g)
+            pfad = QPainterPath()
+            pfad.addText(0, 0, f, text)
+            if pfad.boundingRect().width() <= art.breite * 0.94:
+                break
+            g -= 1
+        b = pfad.boundingRect()
+        y = art.hoehe * 0.04 - b.top() if wo == 0 else art.hoehe * 0.96 - b.bottom()
+        pfad.translate((art.breite - b.width()) / 2 - b.left(), y)
+        p.strokePath(pfad, QPen(QColor(0, 0, 0), max(3.0, g / 6.0), Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.fillPath(pfad, QColor("#ffee00" if wo == 0 else "#ffffff"))
+    p.end()
+    return q
+
+
+class Bildflaeche(QLabel):
+    """Zeigt ein Bild so groß wie möglich, ohne es zu verzerren."""
+
+    def __init__(self, hinweis=""):
+        super().__init__(hinweis)
+        self.bild = None
+        self.setAlignment(Qt.AlignCenter)
+        self.setWordWrap(True)
+        self.setMinimumSize(120, 90)
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
+
+    def zeigen(self, q):
+        self.bild = q
+        self._neu()
+
+    def _neu(self):
+        if self.bild is not None:
+            self.setPixmap(QPixmap.fromImage(self.bild).scaled(self.contentsRect().size(), Qt.KeepAspectRatio, Qt.SmoothTransformation))
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._neu()
+
+
+class Lesefenster(QPlainTextEdit):
+    """Empfangener und gesendeter Text. Doppelklick auf ein Rufzeichen übernimmt es."""
+    gewaehlt = pyqtSignal(str)
+
+    def __init__(self):
+        super().__init__()
+        self.setReadOnly(True)
+        self.setMaximumBlockCount(3000)
+        self.dunkel = False
+
+    def _farbe(self, art):
+        hell = {"rx": "#111827", "tx": "#b91c1c", "kopf": "#6b7280", "offen": "#1d4ed8"}
+        dunkel = {"rx": "#e5e7eb", "tx": "#fca5a5", "kopf": "#9ca3af", "offen": "#93c5fd"}
+        f = QTextCharFormat()
+        f.setForeground(QColor((dunkel if self.dunkel else hell)[art]))
+        return f
+
+    def _unten(self):
+        b = self.verticalScrollBar()
+        return b.value() >= b.maximum() - 4
+
+    def _mit(self, unten):
+        if unten:
+            self.verticalScrollBar().setValue(self.verticalScrollBar().maximum())
+
+    def dazu(self, text, art="rx"):
+        u = self._unten()
+        c = QTextCursor(self.document())
+        c.movePosition(c.End)
+        for teil in re.split("(\b)", text):
+            if teil == "\b":
+                if not c.atBlockStart():
+                    c.deletePreviousChar()
+            elif teil:
+                c.insertText(teil, self._farbe(art))
+        self._mit(u)
+
+    def neue_zeile(self):
+        c = QTextCursor(self.document())
+        c.movePosition(c.End)
+        if not c.atBlockStart():
+            c.insertBlock(QTextBlockFormat())
+
+    def mouseDoubleClickEvent(self, e):
+        c = self.cursorForPosition(e.pos())
+        z, i = c.block().text(), c.positionInBlock()
+        for m in re.finditer(r"[A-Za-z0-9/]+", z):
+            if m.start() <= i <= m.end() and RUF_RE.match(m.group(0).upper()):
+                self.gewaehlt.emit(m.group(0).upper())
+                return
+        super().mouseDoubleClickEvent(e)
+
+
+# --------------------------------------------------------------------------- Hauptfenster
+class FreiSteuerung:
+    """JTTY, PSK31, RTTY und SSTV im Hauptfenster (zusammen mit SendeSteuerung in MainWindow)."""
+
+    def _frei_einrichten(self):
+        from dxmonitor import log
+        self.frei = FreiEmpfang(log)
+        self.frei.neu.connect(self._frei_ereignis)
+        self._frei_an = False
+        self._frei_sendet = None                    # was gerade hinausgeht: (Betriebsart, Text oder Bildart, Beginn, Dauer)
+        self._frei_offen = []                       # Texte, die danach noch hinausgehen
+        self._jtty_zeilen = {}
+        self._sstv_bild = None
+        self._sstv_quelle = None
+        self._sstv_art = None
+        self.freiStapel = QStackedWidget()
+        self.freiStapel.addWidget(self._frei_textseite())
+        self.freiStapel.addWidget(self._frei_bildseite())
+        # an die Stelle von Bandaktivität und Rx-Frequenz: gleicher Reiter, eines von beiden ist sichtbar
+        halter = QWidget()
+        lay = QVBoxLayout(halter)
+        lay.setContentsMargins(0, 0, 0, 0)
+        i = self.mainTabs.indexOf(self.decodes_splitter)
+        titel = self.mainTabs.tabText(i)
+        jetzt = self.mainTabs.currentIndex()
+        self.mainTabs.blockSignals(True)            # der Tausch ist kein Reiterwechsel
+        try:
+            self.mainTabs.removeTab(i)
+            lay.addWidget(self.decodes_splitter)
+            lay.addWidget(self.freiStapel)
+            self.decodes_splitter.show()
+            self.freiStapel.hide()
+            self.mainTabs.insertTab(i, halter, titel)
+            self.mainTabs.setCurrentIndex(jetzt)
+        finally:
+            self.mainTabs.blockSignals(False)
+        self._frei_halter = halter
+        if getattr(self, "_haupt_reiter", None) is self.decodes_splitter:
+            # „Hauptreiter“ ist jetzt die Seite mit beiden Ansichten: daran hängt, ob der angedockte Wasserfall zu sehen ist
+            self._haupt_reiter = halter
+        self._frei_uhr = QTimer(self)
+        self._frei_uhr.timeout.connect(self._frei_takt)
+        self._frei_uhr.start(250)
+
+    # ---------- Seite für Text ----------
+    def _frei_textseite(self):
+        s = QWidget()
+        v = QVBoxLayout(s)
+        v.setContentsMargins(0, 2, 0, 0)
+        v.setSpacing(4)
+        self.freiText = Lesefenster()
+        self.freiText.setObjectName("freiText")
+        self.freiText.setToolTip("Empfangener Text, eigene Aussendungen in Rot. Doppelklick auf ein Rufzeichen übernimmt es als DX Call.")
+        self.freiText.gewaehlt.connect(self._frei_ruf)
+        v.addWidget(self.freiText, 1)
+        z = QHBoxLayout()
+        self.freiGueteText = QLabel("Signal")
+        z.addWidget(self.freiGueteText)
+        self.freiGuete = QProgressBar()
+        self.freiGuete.setRange(0, 100)
+        self.freiGuete.setFixedWidth(110)
+        self.freiGuete.setTextVisible(False)
+        self.freiGuete.setToolTip("Wie sauber das Signal auf der Rx-Frequenz ist. Unter der Rauschsperre wird nichts geschrieben.")
+        z.addWidget(self.freiGuete)
+        self.freiSperreText = QLabel("Rauschsperre")
+        z.addWidget(self.freiSperreText)
+        self.freiSperre = QSlider(Qt.Horizontal)
+        self.freiSperre.setRange(0, 90)
+        self.freiSperre.setFixedWidth(100)
+        self.freiSperre.setValue(int(self.E.m.get("FreiSperre", 30) or 0))
+        self.freiSperre.setToolTip("Weiter rechts: weniger Zeichensalat aus dem Rauschen, aber schwache Signale fallen weg.")
+        self.freiSperre.valueChanged.connect(self._frei_einst)
+        z.addWidget(self.freiSperre)
+        self.freiAfc = QCheckBox("Frequenz nachziehen")
+        self.freiAfc.setChecked(bool(self.E.m.get("FreiAFC", True)))
+        self.freiAfc.setToolTip("Folgt einem Signal, das etwas neben der Rx-Frequenz liegt oder langsam wandert.")
+        self.freiAfc.toggled.connect(self._frei_einst)
+        z.addWidget(self.freiAfc)
+        self.freiUmkehr = QCheckBox("Umkehr")
+        self.freiUmkehr.setChecked(bool(self.E.m.get("RTTYUmkehr", False)))
+        self.freiUmkehr.setToolTip("RTTY mit vertauschten Tönen – ausprobieren, wenn nur Unsinn kommt, obwohl das Signal kräftig ist.")
+        self.freiUmkehr.toggled.connect(self._frei_einst)
+        z.addWidget(self.freiUmkehr)
+        self.freiStand = QLabel("")
+        self.freiStand.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        z.addWidget(self.freiStand, 1)
+        b = QPushButton("Leeren")
+        b.setToolTip("Den Text oben löschen")
+        b.clicked.connect(self._frei_leeren)
+        z.addWidget(b)
+        v.addLayout(z)
+        z = QHBoxLayout()
+        self.freiEingabe = Eingabefeld()
+        self.freiEingabe.setObjectName("freiEingabe")
+        self.freiEingabe.setPlaceholderText("Text eingeben – Enter sendet")
+        self.freiEingabe.setFixedHeight(self.freiEingabe.fontMetrics().lineSpacing() * 2 + 14)
+        self.freiEingabe.returnPressed.connect(self.frei_senden)
+        z.addWidget(self.freiEingabe, 1)
+        self.freiSenden = QPushButton("Senden")
+        self.freiSenden.setObjectName("freiSenden")
+        self.freiSenden.setStyleSheet(self.js8Knopf.styleSheet())
+        self.freiSenden.setToolTip("Den Text jetzt auf der Rx-Frequenz senden")
+        self.freiSenden.clicked.connect(self.frei_senden)
+        self.freiStopp = QPushButton("Stopp")
+        self.freiStopp.setToolTip("Aussendung sofort beenden")
+        self.freiStopp.clicked.connect(self.tx_anhalten)
+        k = QVBoxLayout()
+        k.setSpacing(2)
+        k.addWidget(self.freiSenden)
+        k.addWidget(self.freiStopp)
+        z.addLayout(k)
+        v.addLayout(z)
+        z = QHBoxLayout()
+        z.setSpacing(4)
+        self.freiKnoepfe = []
+        for i in range(len(MAKROS)):
+            b = QPushButton()
+            b.setContextMenuPolicy(Qt.CustomContextMenu)
+            b.customContextMenuRequested.connect(lambda _p, i=i: self._frei_makro_aendern(i))
+            b.clicked.connect(lambda _=False, i=i: self._frei_makro(i))
+            z.addWidget(b)
+            self.freiKnoepfe.append(b)
+        b = QPushButton("QSO loggen")
+        b.setToolTip("QSO mit dem Rufzeichen aus „DX Call“ ins Logbuch, Rapport 599")
+        b.clicked.connect(self.frei_loggen)
+        z.addWidget(b)
+        v.addLayout(z)
+        self._frei_makros_zeigen()
+        return s
+
+    def _frei_makros(self):
+        g = self.E.m.get("FreiMakros")
+        if isinstance(g, list) and len(g) == len(MAKROS) and all(isinstance(x, list) and len(x) == 2 for x in g):
+            return [(str(a), str(b)) for a, b in g]
+        return list(MAKROS)
+
+    def _frei_makros_zeigen(self):
+        for b, (name, text) in zip(self.freiKnoepfe, self._frei_makros()):
+            b.setText(name.replace("&", "&&"))
+            b.setToolTip("%s\n\n%s" % (text, dxm_i18n.tr("Klick: Text ins Eingabefeld. Rechte Maustaste: Knopf ändern.")))
+
+    def _frei_makro(self, i):
+        text = self._frei_makros()[i][1]
+        dx = self.dxCallEntry.text().strip().upper()
+        if "%H" in text and not dx:
+            self.status("Erst eine Station wählen: Doppelklick auf ihr Rufzeichen oder „DX Call“ ausfüllen.", 8000)
+            return
+        for a, b in (("%M", self.my_call or ""), ("%H", dx), ("%G", (self.my_grid or "")[:6])):
+            text = text.replace(a, b)
+        self.freiEingabe.setText(" ".join(text.split()) + (" " if text.endswith(" ") else ""))
+        self.freiEingabe.setFocus()
+
+    def _frei_makro_aendern(self, i):
+        from PyQt5.QtWidgets import QDialog, QDialogButtonBox, QFormLayout
+        alle = self._frei_makros()
+        d = QDialog(self)
+        d.setWindowTitle(dxm_i18n.tr("Knopf ändern"))
+        f = QFormLayout(d)
+        n, t = QLineEdit(alle[i][0]), QLineEdit(alle[i][1])
+        t.setMinimumWidth(420)
+        f.addRow(dxm_i18n.tr("Aufschrift"), n)
+        f.addRow(dxm_i18n.tr("Text"), t)
+        f.addRow(QLabel(dxm_i18n.tr("%M = dein Rufzeichen, %H = DX Call, %G = dein Locator")))
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel | QDialogButtonBox.RestoreDefaults)
+        bb.accepted.connect(d.accept)
+        bb.rejected.connect(d.reject)
+        bb.button(QDialogButtonBox.RestoreDefaults).clicked.connect(lambda: (n.setText(MAKROS[i][0]), t.setText(MAKROS[i][1])))
+        f.addRow(bb)
+        if d.exec_() == QDialog.Accepted and n.text().strip():
+            alle[i] = (n.text().strip()[:12], t.text()[:200])
+            self.E.m["FreiMakros"] = [list(x) for x in alle]
+            self.E.speichern()
+            self._frei_makros_zeigen()
+
+    # ---------- Seite für Bilder ----------
+    def _frei_bildseite(self):
+        teiler = QSplitter(Qt.Horizontal)
+        teiler.setChildrenCollapsible(False)
+        l = QWidget()
+        v = QVBoxLayout(l)
+        v.setContentsMargins(0, 2, 4, 0)
+        self.sstvStand = QLabel("SSTV: wartet auf ein Bild")
+        v.addWidget(self.sstvStand)
+        self.sstvRx = Bildflaeche("Hier erscheint das empfangene Bild, Zeile für Zeile.\nDie Bildart wird von selbst erkannt.")
+        self.sstvRx.setObjectName("sstvRx")
+        v.addWidget(self.sstvRx, 1)
+        z = QHBoxLayout()
+        self.sstvHandArt = QComboBox()
+        self.sstvHandArt.addItems([a.name for a in dxm_sstv.ARTEN])
+        z.addWidget(self.sstvHandArt)
+        b = QPushButton("Jetzt mitschreiben")
+        b.setToolTip("Mitten im Bild eingestiegen und nichts erkannt: Bildart links wählen und sofort mitschreiben.")
+        b.clicked.connect(lambda: self.frei.von_hand(self.sstvHandArt.currentText()))
+        z.addWidget(b)
+        b = QPushButton("Bild beenden")
+        b.setToolTip("Dieses Bild abschließen und auf das nächste warten")
+        b.clicked.connect(self.frei.abbrechen)
+        z.addWidget(b)
+        b = QPushButton("Ordner öffnen")
+        b.setToolTip("Alle empfangenen Bilder werden dort von selbst gespeichert.")
+        b.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(self._sstv_ordner())))
+        z.addWidget(b)
+        z.addStretch(1)
+        v.addLayout(z)
+        self.sstvListe = QListWidget()
+        self.sstvListe.setViewMode(QListWidget.IconMode)
+        self.sstvListe.setFlow(QListWidget.LeftToRight)
+        self.sstvListe.setWrapping(False)
+        self.sstvListe.setMovement(QListWidget.Static)
+        self.sstvListe.setIconSize(QSize(80, 60))
+        self.sstvListe.setFixedHeight(98)
+        self.sstvListe.setToolTip("Zuletzt empfangene Bilder. Klick zeigt das Bild groß.")
+        self.sstvListe.itemClicked.connect(self._sstv_liste_klick)
+        v.addWidget(self.sstvListe)
+        teiler.addWidget(l)
+        r = QWidget()
+        v = QVBoxLayout(r)
+        v.setContentsMargins(4, 2, 0, 0)
+        v.addWidget(QLabel("Bild zum Senden"))
+        self.sstvTx = Bildflaeche()
+        self.sstvTx.setObjectName("sstvTx")
+        v.addWidget(self.sstvTx, 1)
+        g = QGridLayout()
+        b = QPushButton("Bild wählen …")
+        b.clicked.connect(self._sstv_waehlen)
+        g.addWidget(b, 0, 0)
+        b = QPushButton("Empfangenes nehmen")
+        b.setToolTip("Das links gezeigte Bild zum Senden übernehmen")
+        b.clicked.connect(self._sstv_uebernehmen)
+        g.addWidget(b, 0, 1)
+        self.sstvOben = QLineEdit(str(self.E.m.get("SSTVOben", "CQ SSTV")))
+        self.sstvOben.setPlaceholderText("Text oben im Bild")
+        self.sstvUnten = QLineEdit(str(self.E.m.get("SSTVUnten", "")))
+        self.sstvUnten.setPlaceholderText("Text unten (leer: dein Rufzeichen und Locator)")
+        for i, e in enumerate((self.sstvOben, self.sstvUnten)):
+            e.setMaxLength(60)
+            e.textChanged.connect(self._sstv_vorschau)
+            g.addWidget(e, 1 + i, 0, 1, 2)
+        self.sstvArt = QComboBox()
+        for a in dxm_sstv.ARTEN:
+            self.sstvArt.addItem("%s  ·  %d × %d  ·  %d s" % (a.name, a.breite, a.hoehe, round(a.dauer)), a.name)
+        self.sstvArt.setCurrentIndex(max(0, self.sstvArt.findData(self.E.m.get("SSTVArt", "Scottie S1"))))
+        self.sstvArt.setToolTip("In Europa üblich: Martin M1 und Scottie S1. Robot 36 ist am schnellsten.")
+        self.sstvArt.currentIndexChanged.connect(self._sstv_vorschau)
+        g.addWidget(self.sstvArt, 3, 0, 1, 2)
+        self.sstvSenden = QPushButton("Bild senden")
+        self.sstvSenden.setStyleSheet(self.js8Knopf.styleSheet())
+        self.sstvSenden.clicked.connect(self.sstv_senden)
+        g.addWidget(self.sstvSenden, 4, 0)
+        b = QPushButton("Stopp")
+        b.setToolTip("Aussendung sofort beenden")
+        b.clicked.connect(self.tx_anhalten)
+        g.addWidget(b, 4, 1)
+        self.sstvFortschritt = QProgressBar()
+        self.sstvFortschritt.setRange(0, 1000)
+        self.sstvFortschritt.setFormat("")
+        g.addWidget(self.sstvFortschritt, 5, 0, 1, 2)
+        v.addLayout(g)
+        b = QPushButton("QSO loggen")
+        b.setToolTip("QSO mit dem Rufzeichen aus „DX Call“ ins Logbuch, Rapport 595")
+        b.clicked.connect(self.frei_loggen)
+        g.addWidget(b, 6, 0, 1, 2)
+        teiler.addWidget(r)
+        teiler.setStretchFactor(0, 3)
+        teiler.setStretchFactor(1, 2)
+        teiler.setSizes([600, 400])
+        return teiler
+
+    # ---------- Wechsel der Betriebsart ----------
+    def frei_bedienung(self, mode):
+        """Beim Wechsel der Betriebsart: Fenster tauschen, Empfang umstellen, unpassende Felder sperren."""
+        if getattr(self, "freiStapel", None) is None:
+            return
+        an = mode in dxm_modi.FREI
+        if an and not self._frei_an:
+            self._frei_tx_vorher = self.TxFreqSpinBox.value()
+        elif not an and self._frei_an and getattr(self, "_frei_tx_vorher", None):
+            self.TxFreqSpinBox.setValue(self._frei_tx_vorher)
+        war, self._frei_an = self._frei_an, an
+        self.decodes_splitter.setVisible(not an)
+        self.freiStapel.setVisible(an)
+        if an:
+            self.freiStapel.setCurrentIndex(1 if mode == "SSTV" else 0)
+            for w in (self.freiGueteText, self.freiGuete, self.freiSperreText, self.freiSperre, self.freiAfc):
+                w.setVisible(mode != "JTTY")
+            self.freiUmkehr.setVisible(mode == "RTTY")
+            self.freiEingabe.setPlaceholderText(dxm_i18n.tr("Text eingeben – Enter sendet"))
+            if mode != "SSTV":
+                self.freiText.dunkel = bool(self.E.m.get("Dunkel", False))
+                self.freiText.neue_zeile()
+                self.freiText.dazu("— %s %s —\n" % (time.strftime("%H:%M", time.gmtime(dxm_zeit.jetzt())), mode), "kopf")
+            else:
+                self._sstv_liste_fuellen()
+                self._sstv_vorschau()
+        if an or war:
+            self.frei_stil()
+            tw = self.tabWidget
+            jetzt = tw.currentIndex()
+            for k in range(tw.count()):
+                if tw.widget(k) is not self.js8Seite:
+                    tw.setTabEnabled(k, not an and mode != "JS8")
+            if not an:
+                tw.setCurrentIndex(jetzt)
+            for name in ("autoButton", "txFirstCheckBox", "cbAutoSeq", "houndButton"):
+                b = getattr(self, name, None)
+                if b is not None and (an or name == "autoButton" or mode not in ("JS8", "LQ8")):
+                    b.setEnabled(not an)
+        self._jtty_zeilen = {}
+        self.frei.betriebsart(mode)
+        self._frei_einst()
+
+    def frei_stil(self):
+        """Rahmen wie bei den anderen Textfenstern."""
+        import dxm_farben as F
+        dunkel = bool(self.E.m.get("Dunkel", False))
+        self.freiText.dunkel = dunkel
+        rand = F.d("rand") if dunkel else "#6b7280"
+        for w in (self.freiText, self.freiEingabe, self.sstvRx, self.sstvTx):
+            stil = "#%s {border: 1px solid %s;}" % (w.objectName(), rand)
+            if w.styleSheet() != stil:
+                w.setStyleSheet(stil)
+        self.freiText.setFont(self.decodedTextBrowser.font())
+
+    def _frei_einst(self, *_):
+        m = self.E.m
+        m["FreiSperre"], m["FreiAFC"], m["RTTYUmkehr"] = self.freiSperre.value(), self.freiAfc.isChecked(), self.freiUmkehr.isChecked()
+        self.frei.einstellen(f=float(self.RxFreqSpinBox.value()), sperre=self.freiSperre.value(),
+                             nachziehen=self.freiAfc.isChecked(), umkehr=self.freiUmkehr.isChecked())
+
+    def _frei_leeren(self):
+        self.freiText.clear()
+        self._jtty_zeilen = {}
+
+    # ---------- Ereignisse aus dem Empfang ----------
+    def _frei_ereignis(self, e):
+        if e[0] == "text":
+            if not self._frei_an:
+                return
+            if getattr(self, "_frei_zuletzt", "rx") != "rx":
+                self.freiText.neue_zeile()
+            self._frei_zuletzt = "rx"
+            self.freiText.dazu(e[1])
+        elif e[0] == "jtty":
+            if self.mode == "JTTY":
+                self._jtty_zeile(*e[1:])
+        elif e[0] == "sstv":
+            self._sstv_meldung(e[1])
+        elif e[0] == "fehler":
+            self.status(e[1], 15000)
+
+    def _jtty_zeile(self, nr, stand, hz, db, text):
+        """Eine JTTY-Nachricht wächst Stück für Stück; mehrere Stationen gleichzeitig stehen in eigenen Zeilen."""
+        if not text and nr not in self._jtty_zeilen:
+            return
+        t = self.freiText
+        unten = t._unten()
+        c = self._jtty_zeilen.get(nr)
+        if c is None:
+            t.neue_zeile()
+            t.dazu("%s %5d Hz %+3d dB  " % (time.strftime("%H:%M:%S", time.gmtime(dxm_zeit.jetzt())), round(hz), db), "kopf")
+            e = QTextCursor(t.document())
+            e.movePosition(e.End)
+            c = QTextCursor(t.document())
+            c.setPosition(e.position())
+            c.setKeepPositionOnInsert(True)
+            self._jtty_zeilen[nr] = c
+            t.dazu(text + "\n", "offen" if stand == 0 else "rx")
+            self._frei_zuletzt = "rx"
+        else:
+            b = QTextCursor(t.document())
+            b.setPosition(c.position())
+            b.movePosition(b.EndOfBlock, b.KeepAnchor)
+            b.insertText(text + (" …" if stand == 2 else ""), t._farbe("offen" if stand == 0 else "rx"))
+            t._mit(unten)
+        if stand:
+            self._jtty_zeilen.pop(nr, None)
+
+    def _frei_ruf(self, ruf):
+        if ruf in (self.my_call, ""):
+            return
+        self.qso = None
+        self.dxCallEntry.setText(ruf)
+        self.dxGridEntry.setText("")
+        self._frei_qso()
+        self.status("%s übernommen." % ruf, 5000)
+
+    def _frei_qso(self):
+        self._qso_beginnen()
+        if self.qso:
+            self.qso["rst_sent"] = "595" if self.mode == "SSTV" else "599"
+            if not self.qso.get("rst_rcvd"):
+                self.qso["rst_rcvd"] = self.qso["rst_sent"]
+
+    def frei_loggen(self):
+        if not self.dxCallEntry.text().strip():
+            self.status("Kein DX-Rufzeichen zum Loggen.", 8000)
+            return
+        if not self.qso or self.qso.get("call") != self.dxCallEntry.text().strip().upper() or not re.match(r"^\d{3}$", str(self.qso.get("rst_sent", ""))):
+            self._frei_qso()
+        self.qso_loggen(frage=True)
+
+    # ---------- Senden ----------
+    def _frei_darf(self, text):
+        """Vor jeder Aussendung: Rufzeichen da, und gehört es auf diese Frequenz?"""
+        if not self.my_call and not self.cb_bereich:
+            self.status("Erst das eigene Rufzeichen eintragen (Einstellungen → Allgemein).", 10000)
+            return False
+        return not self.ruf_gesperrt(text)
+
+    def frei_senden(self):
+        if self.mode not in TEXTARTEN:
+            return
+        text = " ".join(self.freiEingabe.text().split())
+        if not text or not self._frei_darf(text):
+            return
+        self.freiEingabe.clear()
+        self._benutzer()
+        if self._frei_sendet or self.sender.laeuft():
+            self._frei_offen.append(text)
+            self.status("Wird im Anschluss gesendet (%d Texte warten)." % len(self._frei_offen), 5000)
+            return
+        self._frei_text_raus(text)
+
+    def _frei_text_raus(self, text):
+        mode, umkehr = self.mode, self.freiUmkehr.isChecked()
+        # gesendet wird genau dort, wo empfangen wird – sonst hört die Gegenstation nichts
+        f = self.RxFreqSpinBox.value()
+        if self.freiAfc.isChecked() and mode != "JTTY" and self.frei.guete >= self.freiSperre.value() and abs(self.frei.freq - f) <= 45:
+            f = int(round(self.frei.freq))
+        self.TxFreqSpinBox.setValue(f)
+        ton = float(self._split_vorbereiten())
+        self._frei_sendet = [mode, text, None, 0.0]
+        self.sender.senden_welle(lambda: text_welle(mode, text, ton, umkehr))
+
+    def sstv_senden(self):
+        if self.mode != "SSTV":
+            return
+        if self._frei_sendet or self.sender.laeuft():
+            self.status("Es wird schon gesendet.", 5000)
+            return
+        oben, unten = self._sstv_texte()
+        if not self._frei_darf("%s %s" % (oben, unten)):
+            return
+        art = dxm_sstv.NACH_NAME[self.sstvArt.currentData()]
+        bild = feld(sendebild(self._sstv_quelle, art, oben, unten))
+        self._benutzer()
+        if getattr(self, "cat", None) is not None:
+            self.cat.tx_frequenz(0)                 # SSTV hat feste Töne: kein Versatz der Sendefrequenz
+        self._frei_sendet = ["SSTV", art.name, None, 0.0]
+        name = "SSTV-Bild %s" % art.name
+        self.sender.senden_welle(lambda: (name, dxm_sstv.welle(bild, art)))
+
+    def _frei_tx_beginn(self, gesendet):
+        s = self._frei_sendet
+        if s is None:
+            return
+        self.frei.stumm(True)
+        s[2], s[3] = time.time(), self.sender.dauer
+        if s[0] != "SSTV":
+            self.freiText.neue_zeile()
+            self.freiText.dazu("%s Tx  " % time.strftime("%H:%M:%S", time.gmtime(dxm_zeit.jetzt())), "kopf")
+            self.freiText.dazu(gesendet.strip() + "\n", "tx")
+            self._frei_zuletzt = "tx"
+        from dxmonitor import log
+        log("%s Tx: %s" % (s[0], gesendet))
+
+    def _frei_tx_ende(self, abgebrochen):
+        self.frei.stumm(False)
+        self._frei_sendet = None
+        self.freiStand.setText("")
+        self.sstvFortschritt.setValue(0)
+        self.sstvFortschritt.setFormat("")
+        if abgebrochen:
+            if self._frei_offen:
+                self.freiEingabe.setText(self._frei_offen[0])       # nicht Gesendetes steht wieder im Feld
+            self._frei_offen = []
+        elif self._frei_offen and self.mode in TEXTARTEN:
+            text = self._frei_offen.pop(0)
+            QTimer.singleShot(150, lambda: self._frei_weiter(text))
+
+    def _frei_weiter(self, text):
+        if self.mode in TEXTARTEN and not self.sender.laeuft() and self._frei_darf(text):
+            self._frei_text_raus(text)
+
+    def frei_abbrechen(self):
+        self._frei_offen = []
+
+    def _frei_takt(self):
+        if not self._frei_an:
+            return
+        self.freiGuete.setValue(int(self.frei.guete))
+        s = self._frei_sendet
+        if s and s[2]:
+            weg = time.time() - s[2]
+            rest = max(0, int(round(s[3] - weg)))
+            if s[0] == "SSTV":
+                self.sstvFortschritt.setValue(int(1000 * min(1.0, weg / max(1.0, s[3]))))
+                self.sstvFortschritt.setFormat("sendet, noch %d s" % rest)
+            else:
+                self.freiStand.setText("sendet, noch %d s" % rest)
+        elif s:
+            self.freiStand.setText("")
+        elif self.mode == "JTTY":
+            self.freiStand.setText("JTTY liest alles zwischen 200 und 2900 Hz mit")
+        elif self.mode in TEXTARTEN:
+            f = self.frei.freq or self.RxFreqSpinBox.value()
+            self.freiStand.setText("%s auf %d Hz" % (self.mode, round(f)))
+
+    # ---------- SSTV ----------
+    def _sstv_ordner(self):
+        from dxmonitor import APPDATA
+        p = os.path.join(APPDATA, "SSTV")
+        os.makedirs(p, exist_ok=True)
+        return p
+
+    def _sstv_texte(self):
+        unten = self.sstvUnten.text().strip() or ("%s  %s" % (self.my_call or "", (self.my_grid or "")[:6] if not self.cb_bereich else "")).strip()
+        return self.sstvOben.text().strip(), unten
+
+    def _sstv_vorschau(self, *_):
+        m = self.E.m
+        m["SSTVOben"], m["SSTVUnten"], m["SSTVArt"] = self.sstvOben.text(), self.sstvUnten.text(), self.sstvArt.currentData()
+        if self.mode == "SSTV":
+            self.sstvTx.zeigen(sendebild(self._sstv_quelle, dxm_sstv.NACH_NAME[self.sstvArt.currentData()], *self._sstv_texte()))
+
+    def _sstv_waehlen(self):
+        pfad, _ = QFileDialog.getOpenFileName(self, dxm_i18n.tr("Bild zum Senden"), str(self.E.m.get("SSTVPfad", "")),
+                                              "Bilder (*.png *.jpg *.jpeg *.bmp *.gif *.webp)")
+        if not pfad:
+            return
+        q = QImage(pfad)
+        if q.isNull():
+            self.status("Das Bild lässt sich nicht lesen: %s" % os.path.basename(pfad), 10000)
+            return
+        self.E.m["SSTVPfad"] = os.path.dirname(pfad)
+        self._sstv_quelle = q
+        self._sstv_vorschau()
+
+    def _sstv_uebernehmen(self):
+        if self.sstvRx.bild is None:
+            self.status("Es ist noch kein Bild da.", 5000)
+            return
+        self._sstv_quelle = QImage(self.sstvRx.bild)
+        self._sstv_vorschau()
+
+    def _sstv_meldung(self, m):
+        if m[0] == "beginn":
+            self._sstv_art = m[1]
+            self.sstvStand.setText("%s wird empfangen%s" % (m[1].name, "" if m[3] else " (Einstieg mitten im Bild)"))
+            self.sstvRx.zeigen(qbild(np.zeros((m[1].hoehe, m[1].breite, 3), np.uint8)))
+        elif m[0] == "zeilen":
+            if self.mode == "SSTV":
+                self.sstvRx.zeigen(qbild(m[2]))
+                if self._sstv_art is not None:
+                    self.sstvStand.setText("%s: Zeile %d von %d" % (self._sstv_art.name, m[1], self._sstv_art.hoehe))
+        elif m[0] == "fertig":
+            q = qbild(m[2])
+            self.sstvRx.zeigen(q)
+            self._sstv_art = None
+            if not m[3] and not np.any(m[2][min(len(m[2]) - 1, 16)]):
+                self.sstvStand.setText("SSTV: wartet auf ein Bild")
+                return                              # nach ein paar Zeilen beendet: nichts zum Aufheben
+            name = "%s_%s_%dkHz.png" % (time.strftime("%Y-%m-%d_%H%M%S", time.gmtime(dxm_zeit.jetzt())), m[1].name.replace(" ", ""),
+                                        int(self.dial) // 1000)
+            try:
+                q.save(os.path.join(self._sstv_ordner(), name))
+            except OSError:
+                pass
+            self.sstvStand.setText("%s %s – gespeichert" % (m[1].name, "vollständig" if m[3] else "abgebrochen"))
+            self._sstv_liste_fuellen()
+
+    def _sstv_liste_fuellen(self):
+        self.sstvListe.clear()
+        p = self._sstv_ordner()
+        try:
+            namen = sorted((n for n in os.listdir(p) if n.lower().endswith(".png")), reverse=True)[:30]
+        except OSError:
+            namen = []
+        for n in namen:
+            it = QListWidgetItem(QIcon(os.path.join(p, n)), n[11:13] + ":" + n[13:15])
+            it.setToolTip(n)
+            it.setData(Qt.UserRole, os.path.join(p, n))
+            self.sstvListe.addItem(it)
+
+    def _sstv_liste_klick(self, it):
+        if self._sstv_art is None:                  # läuft gerade ein Bild ein, bleibt es stehen
+            q = QImage(it.data(Qt.UserRole))
+            if not q.isNull():
+                self.sstvRx.zeigen(q)
+                self.sstvStand.setText(it.toolTip())

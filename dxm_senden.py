@@ -229,6 +229,7 @@ class Sender(QObject):
         self._puffer = None             # was gerade gespielt wird (ab start_ab)
         self._lauf_info = None          # (f0, periode_start, start_ab) der laufenden Aussendung
         self._wechsel_lock = threading.Lock()
+        self.dauer = 0.0                # Länge des Tons einer Aussendung ohne Zeittakt (Sekunden)
 
     def laeuft(self):
         return self.thread is not None and self.thread.is_alive()
@@ -251,6 +252,40 @@ class Sender(QObject):
         self._art = (mode, float(periode), int(sub))
         self.thread = threading.Thread(target=self._lauf, args=(nachricht, f0, periode_start, False), daemon=True)
         self.thread.start()
+
+    def senden_welle(self, bauen):
+        """Sofort senden, ohne auf eine Periode zu warten (JTTY, PSK31, RTTY, SSTV).
+        bauen: Funktion → (Text zur Anzeige, Ton); sie läuft im Sende-Thread, bevor die PTT schaltet."""
+        if self.laeuft():
+            return
+        self.stop.clear()
+        self.thread = threading.Thread(target=self._lauf_welle, args=(bauen,), daemon=True)
+        self.thread.start()
+
+    def _lauf_welle(self, bauen):
+        text = ""
+        try:
+            text, welle = bauen()
+            self.dauer = len(welle) / float(RATE)
+            if self.stop.is_set():
+                return
+            self.cat.ptt(True)
+            self.beginn.emit(text)
+            time.sleep(max(0.05, float(self.c.get("TxDelay", 0.2) or 0.2)))
+            if not self.stop.is_set():
+                self._ausgabe().spielen(Puffer(welle), self._pcm, self.stop)
+        except Exception as e:
+            self.log("Senden: %s" % e)
+            try:
+                self.fehler.emit(str(e))
+            except RuntimeError:
+                pass
+        finally:
+            self.cat.ptt(False)
+            try:
+                self.ende.emit(text, self.stop.is_set())
+            except RuntimeError:
+                pass
 
     def abstimmen(self, f0, sekunden):
         if self.laeuft():

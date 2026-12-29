@@ -276,6 +276,7 @@ class Empfaenger:
         self.letzte_periode = None
         self.decodes_letzte = 0
         self.audio_aus = array.array("h")  # für den Wasserfall
+        self.direkt = None                 # Funktion(neue Abtastwerte): Betriebsarten ohne Zeittakt (dxm_frei)
         self.verstaerkung = 1.0            # NF-Regler (Software, ohne Windows-Einstellungen)
         self.uebersteuert = 0              # Anzahl begrenzter Abtastwerte im letzten Block
 
@@ -416,6 +417,8 @@ class Empfaenger:
                 if len(self.ton) > halten:
                     del self.ton[:len(self.ton) - halten]
                 self.audio_aus.extend(neu)
+                if self.direkt is not None:
+                    self.direkt(neu)
                 quadrat = sum(x * x for x in neu[::8]) / max(1, len(neu[::8]))
                 self.pegel = 10 * math.log10(quadrat / 32768.0 ** 2 + 1e-12)
             # Ton für den Wasserfall etwa 5-mal pro Sekunde
@@ -457,6 +460,8 @@ class Empfaenger:
         mitgelesen wird. JS8 immer in allen vier Geschwindigkeiten (wie JS8Call), jede in ihrem eigenen Takt."""
         e = self.einst
         mode, plen = e.get("mode", "FT8"), float(e.get("periode", 15) or 15)
+        if mode in dxm_modi.FREI:                   # durchgehender Empfang, siehe direkt
+            return []
         gruppen = {plen: [mode]}
         if mode in dxm_modi.GLEICHER_TAKT:
             dabei = [mode] + [m for m in (e.get("mitlesen") or []) if m != mode]

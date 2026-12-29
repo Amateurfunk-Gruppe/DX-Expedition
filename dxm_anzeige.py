@@ -57,8 +57,11 @@ def freq_qss(stil, px, dunkel=False):
             % (_SCHRIFT, px, fg, _verlauf(o, u), rand, ofg, _verlauf(oo, ou), orand))
 
 
-def uhr_qss(stil, dunkel=False):
-    """Stylesheet für Datum und Uhrzeit (QLabel labUTC)."""
+UHR_PX = 30
+
+
+def uhr_qss(stil, dunkel=False, px=UHR_PX):
+    """Stylesheet für Datum und Uhrzeit (QLabel labUTC). px: Schriftgröße – kleiner nur, wenn das Feld schmal ist."""
     o, u, _, rand, uhr = _farben(stil, dunkel)[:5]
-    return ("QLabel{%s font-size:30px; color:%s; background:%s; border:1px solid %s; border-radius:8px; padding:4px 10px}"
-            % (_SCHRIFT, uhr, _verlauf(o, u), rand))
+    return ("QLabel{%s font-size:%dpx; color:%s; background:%s; border:1px solid %s; border-radius:8px; padding:4px 10px}"
+            % (_SCHRIFT, px, uhr, _verlauf(o, u), rand))

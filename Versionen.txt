@@ -3,6 +3,30 @@ DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.3.180  (29.12.2026 11:48)
+  - Behoben (Fehler aus 1.3.179): Der angedockte Wasserfall blieb weg, sobald man auf einen anderen Reiter und
+    zurück gewechselt hatte. Auch die Leiste zum Hochziehen unter den Reitern fehlte.
+  - Alle 17 Betriebsarten haben jetzt einen Knopf, in zwei Spalten nebeneinander: links wie bisher, rechts JTTY,
+    PSK31, RTTY, SSTV, JT9, JT4, FST4, FST4W und WSPR. Die Knöpfe sind nur noch so breit, wie die Aufschrift
+    braucht; die Höhe bleibt. Die vier Knöpfe unter „Report“ entfallen.
+  - Den Platz für die zweite Spalte gibt der Block mit Frequenz, DX-Rufzeichen und Uhr ab; rechts davon bleibt
+    alles an seinem Platz. In einem schmalen Fenster wird die Schrift der Uhr dafür etwas kleiner.
+
+v1.3.179  (29.12.2026 11:03)
+  - Vier neue Betriebsarten, Empfang und Senden: JTTY, PSK31, RTTY und SSTV. Die Knöpfe stehen unter „Report“.
+  - JTTY, PSK31, RTTY: Schreibfenster statt Bandaktivität. Text eingeben, Enter sendet sofort, ohne Zeittakt.
+    Knöpfe für CQ, Anruf, Rapport und 73, mit der rechten Maustaste änderbar. Doppelklick auf ein Rufzeichen
+    übernimmt es. Gesendet wird immer dort, wo empfangen wird. JTTY zeigt mehrere Stationen gleichzeitig.
+  - SSTV: 13 Bildarten (Martin, Scottie, Robot, PD), werden von selbst erkannt, auch mitten im Bild. Schiefe
+    Bilder werden gerade gestellt. Alle Bilder landen im Datenordner unter „SSTV“. Zum Senden ein Bild wählen;
+    Text und Rufzeichen kommen hinein.
+  - „QSO loggen“ in den neuen Fenstern trägt Betriebsart und Rapport 599 (SSTV 595) ein.
+
+v1.3.178  (29.12.2026 10:47)
+  - Bandaktivität und Rx-Frequenz bleiben beim Wechsel der Betriebsart stehen, zum Beispiel von FT8 auf JS8.
+    Geleert werden sie nur noch beim Wechsel auf ein anderes Band.
+  - Doppelklick auf eine Zeile von vor dem Umschalten: Betriebsart und Frequenz gehen dorthin zurück.
+
 v1.3.177  (29.12.2026 10:22)
   - JS8, Liste der Rufzeichen: Die Spalten füllen die ganze Breite. Breite am Spaltenrand ziehen, Reihenfolge am
     Spaltenkopf ziehen, rechte Maustaste auf dem Kopf blendet Spalten ein und aus oder setzt sie zurück.

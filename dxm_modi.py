@@ -35,15 +35,25 @@ MODI = {
                "sub": ["A", "B", "C", "D", "E", "F", "G"], "start": 1.0},
     "MSK144": {"perioden": [5, 10, 15, 30], "periode": 15, "jt9": ["-k"], "zeichen": "&", "sub": [], "start": 0.0},
     "WSPR":   {"perioden": [120], "periode": 120, "jt9": None, "zeichen": "", "sub": [], "start": 1.0},
+    # ohne Zeittakt (dxm_frei): durchgehender Empfang, gesendet wird sofort; die Periode gilt nur für Uhr und Wasserfall
+    "JTTY":   {"perioden": [15], "periode": 15, "jt9": None, "zeichen": "", "sub": [], "start": 0.0},
+    "PSK31":  {"perioden": [15], "periode": 15, "jt9": None, "zeichen": "", "sub": [], "start": 0.0},
+    "RTTY":   {"perioden": [15], "periode": 15, "jt9": None, "zeichen": "", "sub": [], "start": 0.0},
+    "SSTV":   {"perioden": [15], "periode": 15, "jt9": None, "zeichen": "", "sub": [], "start": 0.0},
 }
-REIHENFOLGE = ["FT8", "FT4", "FT2", "LQ8", "JS8", "MSK144", "Q65", "JT65", "JT9", "JT4", "FST4", "FST4W", "WSPR"]
+REIHENFOLGE = ["FT8", "FT4", "FT2", "LQ8", "JS8", "MSK144", "Q65", "JT65", "JT9", "JT4", "FST4", "FST4W", "WSPR", "JTTY", "PSK31",
+               "RTTY", "SSTV"]
+
+# Betriebsarten ohne Zeittakt: Schreiben von Hand und Bilder (dxm_frei)
+FREI = ("JTTY", "PSK31", "RTTY", "SSTV")
 
 # Betriebsarten, die im selben 15-Sekunden-Takt laufen und sich gleichzeitig dekodieren lassen („Mitlesen“)
 GLEICHER_TAKT = ("FT8", "LQ8", "JS8")
 
 # Kurzname für die Spalte „Betriebsart“ in Bandaktivität und Rx-Frequenz (drei Zeichen)
 KURZ = {"FT8": "FT8", "FT4": "FT4", "FT2": "FT2", "LQ8": "LQ8", "JS8": "JS8", "MSK144": "MSK", "Q65": "Q65", "JT65": "J65",
-        "JT9": "JT9", "JT4": "JT4", "FST4": "FS4", "FST4W": "FSW", "WSPR": "WSP"}
+        "JT9": "JT9", "JT4": "JT4", "FST4": "FS4", "FST4W": "FSW", "WSPR": "WSP", "JTTY": "JTY", "PSK31": "PSK",
+        "RTTY": "RTY", "SSTV": "STV"}
 _VON_KURZ = {v: k for k, v in KURZ.items()}
 # frühere Schreibweise der Spalte (Zeichen wie in WSJT-X) – wird beim Lesen einer Zeile weiter verstanden
 _VON_ZEICHEN = {"~": "FT8", "+": "FT4", "#": "JT65", "@": "JT9", "$": "JT4", ":": "Q65", "&": "MSK144", "`": "FST4"}
@@ -54,7 +64,7 @@ ANZEIGE_RE = re.compile(r"^(\d\d:?\d\d:?\d\d)\s+(-?\d+)\s+(-?[\d.]+)\s+(\d+)\s+(
 # Farbe je Betriebsart (wie die Anzeige unten links in WSJT-X/WS; LQ8 und JS8 eigene Farben)
 FARBE = {"FT8": "#ff6699", "FT4": "#ff0099", "FT2": "#ffb000", "LQ8": "#ffe066", "JS8": "#66ccff", "MSK144": "#ff6666",
          "Q65": "#99ff33", "JT65": "#66ff66", "JT9": "#6699ff", "JT4": "#cc99ff", "FST4": "#99ff66", "FST4W": "#6699ff",
-         "WSPR": "#ff66ff"}
+         "WSPR": "#ff66ff", "JTTY": "#5eead4", "PSK31": "#fdba74", "RTTY": "#c4b5fd", "SSTV": "#fca5a5"}
 
 
 def farbe(mode):
@@ -196,8 +206,14 @@ def js8_exe():
     return programm("dxm_js8")
 
 
+def jtty_exe():
+    return programm("dxm_jtty")
+
+
 def decoder_vorhanden(mode):
-    if mode == "FT8":
+    if mode == "JTTY":
+        return bool(jtty_exe())
+    if mode == "FT8" or mode in FREI:
         return True
     if mode == "LQ8":
         return bool(lq_exe())

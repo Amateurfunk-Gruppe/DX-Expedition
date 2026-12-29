@@ -14,6 +14,7 @@ Entwickelt von Dietmar, DN9REH. Bis Version 1.3.165 hieß das Programm „WSJT-X
   der installierten WS- bzw. WSJT-X-Version; Sendesignale aller Betriebsarten wie WSJT-X
 - LQ8 ([lq8.org](https://lq8.org)) mit QSO-Ablauf in vier Schritten und JS8 (wie JS8Call) mit freiem Text –
   Empfang und Senden, Decoder und Sender aus den offenen Quelltexten (lq_lib, JS8Call)
+- JTTY, PSK31 und RTTY (schreiben von Hand) und SSTV (Bilder, 13 Bildarten) – Empfang und Senden ohne Zeittakt
 - Mitlesen: FT8, LQ8 und JS8 gleichzeitig aus derselben Aufnahme, Spalte „Mode“ in der Bandaktivität
 - Funkgerät-Steuerung über CAT (Hamlib), Test CAT / Test PTT, Hamlib aktualisieren
 - Funkgerät auch über Ham Radio Deluxe: Rig „Ham Radio Deluxe“, Netzwerkserver 127.0.0.1:7809 (HRD Rig Control behält den COM-Port)
@@ -34,6 +35,14 @@ Entwickelt von Dietmar, DN9REH. Bis Version 1.3.165 hieß das Programm „WSJT-X
 - Wasserfall im neuen Look (umschaltbar zum Original aus WSJT-X): NORMAL/3D, REF, FARBE, TEMPO, GROSS
 - Band-Spektrum vom Funkgerät (IC-7300, IC-705, IC-9700, IC-7610): SPAN, REF, Klick stimmt ab
 - Fahne und Land neben jedem Rufzeichen, Info-Fenster zu jeder Zeile mit „Übernehmen“
+
+**JTTY, PSK31, RTTY und SSTV** (neu ab 1.3.179, bisher mit Testsignalen geprüft, noch nicht im Funkbetrieb)
+- Knöpfe in der zweiten Spalte neben FT8 bis JT65 (alle Betriebsarten haben dort einen Knopf) oder Menü Modus. Anstelle der Bandaktivität erscheint ein Schreib- bzw. Bildfenster.
+- **Schreiben:** Text eingeben, Enter sendet sofort auf der Rx-Frequenz. Rechte Maustaste auf die Textknöpfe ändert sie.
+  Doppelklick auf ein Rufzeichen im Text übernimmt es als DX Call. JTTY zeigt alle Stationen zwischen 200 und 2900 Hz.
+- **SSTV:** Die Bildart wird an der Kennung erkannt, ohne Kennung am Zeilentakt. Bilder werden im Datenordner unter
+  „SSTV“ gespeichert. Zum Senden ein Bild wählen; Text oben und Rufzeichen unten kommen hinein.
+- **Logbuch:** JTTY als MODE MFSK mit SUBMODE JTTY (wie WSJT-X), PSK31 als PSK/PSK31, RTTY und SSTV unter ihrem Namen.
 
 **FT8, LQ8 und JS8 gleichzeitig** (neu ab 1.3.167, bisher mit Testsignalen geprüft, noch nicht im Funkbetrieb)
 - **Mitlesen:** Menü Modus → „FT8 mitlesen“, „LQ8 mitlesen“, „JS8 mitlesen“. Die gewählte Betriebsart wird immer
@@ -97,7 +106,7 @@ Alle Änderungen je Version: [Versionen.txt](Versionen.txt)
 
 - Windows 10 oder 11
 - [Python 3](https://www.python.org/downloads/) (bei der Installation „Add Python to PATH“ anhaken)
-- WSJT-X oder WS installiert für den Decoder jt9 aller Betriebsarten außer FT8, LQ8 und JS8 (beim ersten Start werden Rufzeichen,
+- WSJT-X oder WS installiert für den Decoder jt9 aller Betriebsarten außer FT8, LQ8, JS8, JTTY, PSK31, RTTY und SSTV (beim ersten Start werden Rufzeichen,
   Locator und Funkgerät aus deren Einstellungen übernommen – dort wird nichts verändert). Hamlib für CAT ist dabei
   (Ordner `hamlib-win64`), CAT geht also auch ohne WS oder WSJT-X.
 - Funkgerät mit CAT und Soundkarte bzw. USB-Audio, wie bei WSJT-X

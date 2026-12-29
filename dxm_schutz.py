@@ -48,7 +48,7 @@ class SendeSchutz:
     def anteil(self):
         """Gesendete Zeit der letzten 10 Minuten in Prozent (laufende Aussendung mitgezählt)."""
         jetzt = time.time()
-        if self._start is not None and jetzt - self._start > 180:
+        if self._start is not None and jetzt - self._start > 420:
             self._start = None                 # Ende einer Aussendung nie gemeldet: nicht ewig weiterzählen
         grenze = jetzt - FENSTER
         summe = sum(max(0.0, e - max(a, grenze)) for a, e in self.laeufe if e > grenze)
