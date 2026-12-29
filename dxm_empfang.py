@@ -32,6 +32,8 @@ import wave
 RATE = 12000            # FT8 rechnet mit 12 000 Abtastungen pro Sekunde
 PERIODE = 15            # Sekunden
 BLOCK = RATE // 10      # 0,1 s pro Soundkarten-Puffer
+# macOS und Linux: Soundkarte über PortAudio (dxm_audio_mac.py), Windows: WinMM (hier)
+PORTAUDIO = sys.platform == "darwin" or sys.platform.startswith("linux")
 DECODE_NACH = 14.3      # so viele Sekunden nach Periodenbeginn wird decodiert (wie WSJT-X kurz vor Ende)
 
 # Standard-FT8-Frequenzen aus WSJT-X (models/FrequencyList.cpp)
@@ -86,7 +88,7 @@ def geraete():
     """Aufnahmegeräte als Liste von Namen (Reihenfolge = Gerätenummer)."""
     if os.environ.get("DXM_TESTAUDIO"):
         return ["Testquelle (WAV-Dateien)"]
-    if sys.platform == "darwin":
+    if PORTAUDIO:
         import dxm_audio_mac
         return [n for n, _ in dxm_audio_mac.eingaenge()]
     if os.name != "nt":
@@ -110,7 +112,7 @@ def ausgabe_geraete():
     """Wiedergabegeräte (für Senden, Schritt 2) als Liste von Namen."""
     if os.environ.get("DXM_TESTAUDIO"):
         return ["Testausgabe"]
-    if sys.platform == "darwin":
+    if PORTAUDIO:
         import dxm_audio_mac
         return [n for n, _ in dxm_audio_mac.ausgaenge()]
     if os.name != "nt":
@@ -125,9 +127,13 @@ def ausgabe_geraete():
 
 
 def com_ports():
-    """Serielle Schnittstellen (COMx) aus der Windows-Registry, unter macOS /dev/cu.* (z. B. IC-705 über USB)."""
+    """Serielle Schnittstellen (COMx) aus der Windows-Registry, unter macOS /dev/cu.* (z. B. IC-705 über USB),
+    unter Linux /dev/serial/by-id/*, /dev/ttyACM* und /dev/ttyUSB*."""
     if sys.platform == "darwin":
         return sorted(p for p in glob.glob("/dev/cu.*") if "Bluetooth-Incoming" not in p and "debug-console" not in p)
+    if sys.platform.startswith("linux"):
+        import dxm_linux
+        return dxm_linux.serielle_ports()
     if os.name != "nt":
         return []
     try:
@@ -363,13 +369,13 @@ class Empfaenger:
                 self.quelle = TestQuelle(os.environ["DXM_TESTAUDIO"])
                 self.geraet_name = "Testquelle (WAV-Dateien)"
             else:
-                if os.name != "nt" and sys.platform != "darwin":
-                    raise OSError("Eigener Empfang geht nur unter Windows und macOS")
+                if os.name != "nt" and not PORTAUDIO:
+                    raise OSError("Eigener Empfang geht nur unter Windows, macOS und Linux")
                 idx, liste = geraet_finden(self.einst["geraet"])
                 if idx is None:
                     raise OSError("Aufnahmegerät nicht gefunden: " + (self.einst["geraet"] or "–") +
                                   (" · vorhanden: " + ", ".join(liste) if liste else ""))
-                if sys.platform == "darwin":
+                if PORTAUDIO:
                     import dxm_audio_mac
                     self.quelle = dxm_audio_mac.MacQuelle(dxm_audio_mac.eingaenge()[idx][1])
                 else:

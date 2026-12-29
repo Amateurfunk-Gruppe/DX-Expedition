@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""Soundkarte unter macOS (CoreAudio über PortAudio, Paket „sounddevice“).
+"""Soundkarte unter macOS und Linux (PortAudio, Paket „sounddevice“: CoreAudio bzw. ALSA – unter Linux
+gehen damit auch PulseAudio und PipeWire über ihre Geräte „pulse“ bzw. „pipewire“ und „default“).
 
 Gleiche Schnittstelle wie die Windows-Klassen in dxm_empfang.py (WinMMQuelle) und
 dxm_senden.py (WinMMAusgabe):
@@ -10,26 +11,49 @@ Die Soundkarte läuft mit 48 kHz (das kann jede, auch der USB Audio CODEC von IC
 Für den Empfang wird mit einem Tiefpass (FIR, Grenze 5 kHz) auf 12 kHz heruntergeteilt.
 Gesendet wird auf beiden Kanälen gleich (wie WSJT-X „Mono“ auf einem Stereo-Gerät)."""
 import array
+import os
 import queue
+import sys
 
 import numpy as np
 
+
+def _portaudio_mitgeliefert():
+    """Fertige Linux-App: sounddevice sucht PortAudio nur im System (ctypes.util.find_library).
+    Die App bringt libportaudio.so.2 mit – die soll es nehmen, sonst die des Systems."""
+    if not (sys.platform.startswith("linux") and getattr(sys, "frozen", False)):
+        return
+    eigen = os.path.join(getattr(sys, "_MEIPASS", ""), "libportaudio.so.2")
+    if not os.path.isfile(eigen):
+        return
+    import ctypes.util
+    alt = ctypes.util.find_library
+    ctypes.util.find_library = lambda name: eigen if name == "portaudio" else alt(name)
+
+
+_portaudio_mitgeliefert()
 try:
     import sounddevice as sd
 except Exception as _ex:            # Paket fehlt oder PortAudio lässt sich nicht laden
     sd = None
     FEHLT = "Paket sounddevice fehlt (.venv/bin/pip install sounddevice): %s" % _ex
+    if sys.platform.startswith("linux") and "PortAudio" in str(_ex):
+        FEHLT = "PortAudio fehlt (sudo apt install libportaudio2): %s" % _ex
 else:
     FEHLT = ""
 
 GERAETE_RATE = 48000
 FAKTOR = 4                          # 48 kHz -> 12 kHz
 BLOCK = GERAETE_RATE // 100         # 10 ms: Latenz etwa 0,055 s (größere Blöcke: bis 0,43 s – für FT8 zu spät)
+# PortAudio-Latenz: macOS „low“. Unter Linux (ALSA) gehen mit „low“ (10 ms Puffer) direkt am Gerät (hw:…) über die
+# Hälfte der Werte verloren; „high“ ist dort etwa 0,04 s – ohne Überläufe und noch kürzer als „low“ am Mac.
+LATENZ = "high" if sys.platform.startswith("linux") else "low"
 _offen = 0                          # laufende Streams: solange einer läuft, PortAudio nicht neu starten
 
 
 def _geraete(richtung):
-    """[(Name, sounddevice-Index)] der Geräte mit Ein- bzw. Ausgang."""
+    """[(Name, Gerät)] der Geräte mit Ein- bzw. Ausgang. Gerät: sounddevice-Index – unter Linux für die
+    Geräte von PulseAudio/PipeWire (Linux-Desktop) ein Paar (Index des ALSA-Geräts „pulse“, Name bei Pulse)."""
     if sd is None:
         return []
     if _offen == 0:
@@ -39,10 +63,59 @@ def _geraete(richtung):
             pass
     schluessel = "max_input_channels" if richtung == "ein" else "max_output_channels"
     out = []
+    pulse = None
     for i, d in enumerate(sd.query_devices()):
         if d[schluessel] > 0:
             out.append((d["name"].strip(), i))
+            if d["name"].strip() == "pulse":
+                pulse = i
+    if pulse is not None:
+        out = [(name, (pulse, pa)) for name, pa in _pulse_geraete(richtung)] + out
     return out
+
+
+def _pulse_geraete(richtung):
+    """Linux-Desktop: PulseAudio bzw. PipeWire belegt die Soundkarten selbst – „hw:…“ ist dann besetzt.
+    Die Geräte dort (pactl list sources/sinks) erscheinen als „PulseAudio: USB Audio CODEC Analog Stereo“."""
+    import shutil
+    import subprocess
+    if not shutil.which("pactl"):
+        return []
+    try:
+        aus = subprocess.run(["pactl", "list", "sources" if richtung == "ein" else "sinks"],
+                             capture_output=True, text=True, timeout=5, env=dict(os.environ, LC_ALL="C")).stdout
+    except Exception:
+        return []
+    erg, name = [], None
+    for z in aus.splitlines():
+        z = z.strip()
+        if z.startswith("Name:"):
+            name = z[5:].strip()
+        elif z.startswith("Description:") and name:
+            erg.append(("PulseAudio: " + z[12:].strip(), name))
+            name = None
+    erg.sort(key=lambda g: g[1].endswith(".monitor"))      # Mithören („Monitor of …“) nach hinten
+    return erg
+
+
+def _index(geraet):
+    return geraet[0] if isinstance(geraet, tuple) else geraet
+
+
+def _oeffnen_mit(geraet, variable, oeffnen):
+    """Stream öffnen und starten; für ein Pulse-Gerät mit PULSE_SOURCE bzw. PULSE_SINK – nur währenddessen
+    gesetzt, sonst landeten Hinweistöne und Ansagen (paplay) auf dem Funkgerät."""
+    if not isinstance(geraet, tuple):
+        return oeffnen()
+    alt = os.environ.get(variable)
+    os.environ[variable] = geraet[1]
+    try:
+        return oeffnen()
+    finally:
+        if alt is None:
+            os.environ.pop(variable, None)
+        else:
+            os.environ[variable] = alt
 
 
 def eingaenge():
@@ -77,21 +150,35 @@ class MacQuelle:
     def _rueckruf(self, daten, frames, zeit, status):
         if status.input_overflow:
             self.verloren += 1
-        self.q.put(daten[:, 0].copy())
+        self.q.put(daten[:, 0].copy())          # bei Stereo der linke Kanal (wie WSJT-X „Mono/Links“)
 
     def start(self):
         global _offen
         try:
-            self.stream = sd.InputStream(device=self.index, channels=1, samplerate=GERAETE_RATE,
-                                         dtype="float32", blocksize=BLOCK, latency="low",
-                                         callback=self._rueckruf)
-            self.stream.start()
+            try:
+                self.stream = _oeffnen_mit(self.index, "PULSE_SOURCE", lambda: self._oeffnen(1))
+            except Exception:
+                # Linux: ein ALSA-Gerät ohne Umrechnung (hw:…) kann oft nur Stereo – dann zwei Kanäle
+                kanaele = min(2, int(sd.query_devices(_index(self.index), "input")["max_input_channels"]))
+                if kanaele < 2:
+                    raise
+                self.stream = _oeffnen_mit(self.index, "PULSE_SOURCE", lambda: self._oeffnen(kanaele))
             _offen += 1
         except Exception as ex:
             msg = str(ex)
-            if "permission" in msg.lower() or "-9986" in msg or "-50" in msg:
+            if sys.platform == "darwin" and ("permission" in msg.lower() or "-9986" in msg or "-50" in msg):
                 msg += " – Mikrofon-Zugriff erlauben: Systemeinstellungen → Datenschutz & Sicherheit → Mikrofon"
             raise OSError("Soundkarte lässt sich nicht öffnen: " + msg)
+
+    def _oeffnen(self, kanaele):
+        s = sd.InputStream(device=_index(self.index), channels=kanaele, samplerate=GERAETE_RATE,
+                           dtype="float32", blocksize=BLOCK, latency=LATENZ, callback=self._rueckruf)
+        try:
+            s.start()
+        except Exception:
+            s.close()
+            raise
+        return s
 
     def lesen(self):
         teile = []
@@ -137,10 +224,20 @@ class MacAusgabe:
         global _offen
         STUECK = self.rate // 10
         try:
-            kanaele = min(2, sd.query_devices(self.index, "output")["max_output_channels"]) or 1
-            stream = sd.OutputStream(device=self.index, channels=kanaele, samplerate=self.rate,
-                                     dtype="int16", latency="low", blocksize=BLOCK)   # feste Blöcke: genau im Takt
-            stream.start()
+            kanaele = min(2, sd.query_devices(_index(self.index), "output")["max_output_channels"]) or 1
+
+            def oeffnen():
+                s = sd.OutputStream(device=_index(self.index), channels=kanaele, samplerate=self.rate,
+                                    dtype="int16", latency=LATENZ, blocksize=BLOCK)   # feste Blöcke: genau im Takt
+                s.start()
+                return s
+            try:
+                stream = _oeffnen_mit(self.index, "PULSE_SINK", oeffnen)
+            except Exception:
+                if kanaele == 1:
+                    raise
+                kanaele = 1                 # Linux: manches ALSA-Gerät ohne Umrechnung kann nur Mono
+                stream = _oeffnen_mit(self.index, "PULSE_SINK", oeffnen)
             _offen += 1
         except Exception as ex:
             raise RuntimeError("Wiedergabegerät lässt sich nicht öffnen: %s" % ex)

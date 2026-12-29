@@ -1,0 +1,38 @@
+DX Expedition für Linux (x86_64)
+================================
+
+Läuft auf Distributionen mit glibc 2.35 oder neuer: Ubuntu 22.04 und neuer, Linux Mint 21+,
+Debian 12+, Fedora 36+, openSUSE Tumbleweed, Arch …
+
+Starten
+-------
+1. Das Archiv entpacken, z. B. nach ~/Programme:   tar xzf DX-Expedition-*-Linux-x86_64.tar.gz
+2. Im Ordner „DX Expedition“ die Datei „DX Expedition“ starten (Doppelklick oder im Terminal).
+3. Einmal ./ins-menue.sh aufrufen: dann steht DX Expedition im Programm-Menü.
+
+Einstellungen, Protokoll und Logbuch liegen in ~/.local/share/DX Expedition.
+
+Funkgerät (z. B. IC-705 über USB)
+---------------------------------
+- CAT: In den Einstellungen als Port den Eintrag /dev/serial/by-id/usb-Icom_Inc._IC-705_…-if00 wählen
+  (bleibt gleich, auch wenn sich /dev/ttyACM0 und /dev/ttyACM1 vertauschen).
+- Rechte an der Schnittstelle: einmal im Terminal
+      sudo usermod -aG dialout $USER
+  und danach ab- und wieder anmelden.
+- Soundkarte: Auf einem Desktop mit PulseAudio oder PipeWire (Ubuntu, Mint, Fedora …) den Eintrag
+  „PulseAudio: USB Audio CODEC …“ wählen – für Empfang und Senden. Die Einträge „USB Audio CODEC (hw:…)“
+  gehen direkt an die Karte und nur, wenn PulseAudio/PipeWire sie nicht belegt (z. B. ohne Desktop).
+  Wichtig: Hinweistöne und Ansagen laufen über die Standardausgabe – die darf nicht das Funkgerät sein.
+- Hamlib (4.7.2) und PortAudio sind in der App enthalten.
+
+Was das System dazugeben kann (alles freiwillig)
+------------------------------------------------
+  sudo apt install espeak-ng          Sprachausgabe (schöner: Piper mit der Stimme Thorsten)
+  sudo apt install libsecret-tools    Kennwörter für QRZ, LoTW … im Schlüsselbund statt in der Datei
+  sudo apt install mpg123             Hinweistöne im MP3-Format unter Ubuntu 22.04 / Mint 21
+                                      (ab Ubuntu 24.04 spielen paplay bzw. pw-play MP3 selbst)
+  sudo apt install wsjtx              für die Modi außer FT8, LQ8, JS8 und JTTY (jt9, wsprd)
+(Fedora: dnf install espeak-ng libsecret wsjtx; Arch: pacman -S espeak-ng libsecret)
+
+Die Uhr stellt Linux selbst (timedatectl: „System clock synchronized: yes“). Sonst gleicht das
+Programm die Abweichung zum Zeitserver ohne Rechte selbst aus.

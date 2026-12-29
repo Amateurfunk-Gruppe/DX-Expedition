@@ -4,6 +4,7 @@
 Benutzt die Windows-Sprachausgabe (System.Speech, in jedem Windows enthalten) über einen
 dauerhaft laufenden, unsichtbaren PowerShell-Prozess. Es wird nichts installiert.
 Unter macOS: der Befehl „say“ mit den Mac-Stimmen (z. B. Anna, Markus, Petra), Wiedergabe mit „afplay“.
+Unter Linux: espeak-ng (Paket espeak-ng), Wiedergabe über dxm_linux.abspielen. Schöner klingt Piper (Thorsten).
 Mehrere Ansagen hintereinander werden der Reihe nach gesprochen; staut es sich, werden
 alte Ansagen verworfen, damit nichts minutenlang nachgeplappert wird."""
 import base64
@@ -166,6 +167,12 @@ def wav_abspielen(pfad, lautstaerke=100):
     if sys.platform == "darwin":
         subprocess.run(["afplay", pfad], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
         return
+    if sys.platform.startswith("linux"):
+        import dxm_linux
+        fehler = dxm_linux.abspielen(pfad)
+        if fehler:
+            raise IOError(fehler)
+        return
     import winsound
     winsound.PlaySound(pfad, winsound.SND_FILENAME)
 
@@ -242,13 +249,17 @@ class Sprecher:
         self.piper = None               # Piper-Stimme statt Windows-Stimme (VOICE „piper:…“)
         self.laut = 100
         self.mac = sys.platform == "darwin"
-        self._mac = {"VOICE": "", "RATE": 0, "VOL": 100}
+        self.linux = sys.platform.startswith("linux")
+        self._mac = {"VOICE": "", "RATE": 0, "VOL": 100}      # macOS und Linux: Einstellungen für say bzw. espeak-ng
+        self._kuerzel = {}                                    # Linux: Name der Stimme -> espeak-ng-Kürzel („de“)
         if os.name == "nt":
             threading.Thread(target=self._start, daemon=True).start()
         elif self.mac:
             threading.Thread(target=self._start_mac, daemon=True).start()
+        elif self.linux:
+            threading.Thread(target=self._start_linux, daemon=True).start()
         else:
-            self.fehler = "Sprachausgabe gibt es nur unter Windows und macOS"
+            self.fehler = "Sprachausgabe gibt es nur unter Windows, macOS und Linux"
 
     # ---------- Prozess ----------
     def _start(self):
@@ -277,6 +288,28 @@ class Sprecher:
         self._fertig = threading.Event()
         self.bereit.set()
         threading.Thread(target=self._schreiben, daemon=True).start()
+
+    def _start_linux(self):
+        import dxm_linux
+        self.stimmen = dxm_linux.stimmen()
+        self._kuerzel = {n: k for n, k in self.stimmen}
+        if not self.stimmen:
+            self.fehler = "Sprachausgabe: espeak-ng fehlt (sudo apt install espeak-ng) – oder Piper benutzen"
+            self.log(self.fehler)
+        self.stimme = self._mac["VOICE"] = dxm_linux.vorgabe(self.stimmen)
+        self.log("Sprachausgabe bereit, Stimme: %s" % (self.stimme or "–"))
+        self._fertig = threading.Event()
+        self.bereit.set()
+        threading.Thread(target=self._schreiben, daemon=True).start()
+
+    def _sagen_linux(self, text):
+        """Mit espeak-ng in eine Datei sprechen und in der eingestellten Lautstärke abspielen."""
+        import dxm_linux
+        wpm = int(round(175 * 1.1 ** max(-10, min(10, int(self._mac["RATE"])))))
+        stimme = self._mac["VOICE"]
+        fehler = dxm_linux.sprechen(text, self._kuerzel.get(stimme, stimme), wpm, int(self._mac["VOL"]))
+        if fehler:
+            self.log("Sprachausgabe: %s" % fehler)
 
     def _sagen_mac(self, text):
         """Mit „say“ in eine Datei sprechen und mit „afplay“ in der eingestellten Lautstärke abspielen."""
@@ -313,11 +346,11 @@ class Sprecher:
         self.bereit.set()
 
     def _senden(self, cmd, arg=""):
-        if self.mac:
+        if self.mac or self.linux:
             if cmd in self._mac:
                 self._mac[cmd] = arg
             elif cmd == "SAY":
-                self._sagen_mac(str(arg).replace("\n", " "))
+                (self._sagen_mac if self.mac else self._sagen_linux)(str(arg).replace("\n", " "))
                 self._fertig.set()
             return True
         if not self.proc or self.proc.poll() is not None:
@@ -385,7 +418,7 @@ class Sprecher:
                 self.stimme = v
 
     def sagen(self, text):
-        if not text or (os.name != "nt" and not self.mac):
+        if not text or (os.name != "nt" and not self.mac and not self.linux):
             return
         while self.q.qsize() >= 3:            # Stau: Älteste verwerfen
             try:

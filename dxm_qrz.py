@@ -53,7 +53,7 @@ def _dpapi(daten, schuetzen):
 
 
 def schluessel_speichern(cfg, key, konto="QRZ"):
-    """konto: Name des Eintrags im macOS-Schlüsselbund (QRZ, Cloudlog …), unter Windows ohne Bedeutung."""
+    """konto: Name des Eintrags im Schlüsselbund von macOS bzw. Linux (QRZ, Cloudlog …), unter Windows ohne Bedeutung."""
     import dxm_schluesselbund
     alt = cfg.pop("KeySchluesselbund", None)
     cfg.pop("Key", None)
@@ -62,7 +62,7 @@ def schluessel_speichern(cfg, key, konto="QRZ"):
         if alt:
             dxm_schluesselbund.loeschen(alt)
         return
-    if dxm_schluesselbund.verfuegbar():          # macOS: im Schlüsselbund, in der Datei nur der Verweis
+    if dxm_schluesselbund.verfuegbar():          # macOS/Linux: im Schlüsselbund, in der Datei nur der Verweis
         if dxm_schluesselbund.speichern(konto, key):
             cfg["KeySchluesselbund"] = konto
             return

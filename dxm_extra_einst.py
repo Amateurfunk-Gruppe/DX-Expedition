@@ -40,6 +40,14 @@ def ton_abspielen(datei, danach=None):
                 danach()
         threading.Thread(target=lauf_mac, daemon=True).start()
         return
+    if sys.platform.startswith("linux") and os.path.isfile(pfad):
+        def lauf_linux():                     # Linux: pw-play, paplay, gst-play … (dxm_linux.SPIELER)
+            import dxm_linux
+            dxm_linux.abspielen(pfad)
+            if danach:
+                danach()
+        threading.Thread(target=lauf_linux, daemon=True).start()
+        return
     if os.name != "nt" or not os.path.isfile(pfad):
         if danach:
             danach()
@@ -290,7 +298,7 @@ class Reiter(QScrollArea):
         self.spr_stimme = QComboBox()
         sp = getattr(app, "sprecher", None)
         import dxm_sprache
-        system = "macOS" if sys.platform == "darwin" else "Windows"
+        system = "macOS" if sys.platform == "darwin" else "Linux" if sys.platform.startswith("linux") else "Windows"
         self.spr_stimme.addItem("Automatisch (Piper Thorsten, sonst deutsche %s-Stimme)" % system, "")
         for name, pfad in dxm_sprache.piper_stimmen():
             self.spr_stimme.addItem(name, "piper:" + pfad)
@@ -368,12 +376,16 @@ class Reiter(QScrollArea):
         pr.clicked.connect(self._zeit_pruefen)
         aus = QPushButton("Im Programm ausgleichen")
         aus.setToolTip("Empfang, Senden und Uhr im Programm rechnen mit der richtigen Zeit.\n"
-                       "Die %s-Uhr bleibt unverändert, keine Administratorrechte nötig." % ("Mac" if sys.platform == "darwin" else "Windows"))
+                       "Die %s-Uhr bleibt unverändert, keine Administratorrechte nötig." % (
+                           "Mac" if sys.platform == "darwin" else "Linux" if sys.platform.startswith("linux") else "Windows"))
         aus.clicked.connect(lambda: (self.app.zeit.im_programm_ausgleichen(), self.zeit_neu()))
         if sys.platform == "darwin":
             win = QPushButton("Mac-Uhr stellen …")
             win.setToolTip("Stellt die Uhr des Macs vom Zeitserver (sntp). macOS fragt dabei nach dem Administrator-Kennwort.\n"
                            "Meist unnötig: macOS stellt die Uhr selbst (Systemeinstellungen → Allgemein → Datum & Uhrzeit).")
+        elif sys.platform.startswith("linux"):
+            win = QPushButton("Linux-Uhr …")
+            win.setToolTip("Zeigt, ob Linux die Uhr selbst stellt (timedatectl: systemd-timesyncd oder chrony).")
         else:
             win = QPushButton("Windows-Uhr stellen …")
             win.setToolTip("Stellt die Uhr von Windows selbst. Windows fragt dabei nach dem Administratorrecht.")
@@ -647,8 +659,19 @@ class Reiter(QScrollArea):
             if dxm_zeit.mac_uhr_stellen(server, self.mac_uhr_fertig.emit):   # Signal: zurück in die Oberfläche
                 self.zeit_text.setText("Mac-Uhr wird gestellt … (Kennwort-Dialog von macOS)")
             return
+        if sys.platform.startswith("linux"):
+            import subprocess
+            try:
+                aus = subprocess.run(["timedatectl", "status"], capture_output=True, text=True, timeout=10).stdout.strip()
+            except Exception as e:
+                aus = "timedatectl: %s" % e
+            QMessageBox.information(self, "Linux-Uhr",
+                                    "Linux stellt die Uhr selbst, wenn „NTP service: active“ und „System clock synchronized: "
+                                    "yes“ dastehen. Sonst im Terminal einschalten:\n  sudo timedatectl set-ntp true\n\n"
+                                    "Ohne Rechte geht „Im Programm ausgleichen“.\n\n%s" % aus)
+            return
         if os.name != "nt":
-            QMessageBox.information(self, "Uhrzeit", "Das geht nur unter Windows und macOS.")
+            QMessageBox.information(self, "Uhrzeit", "Das geht nur unter Windows, macOS und Linux.")
             return
         if z.letzte_abw is None or time.time() - z.letzte_zeit > 600:
             QMessageBox.information(self, "Uhrzeit", "Bitte zuerst „Jetzt prüfen“ drücken.")

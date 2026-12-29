@@ -23,7 +23,7 @@
 !/hamlib-win64/
 !/packaging/
 !/.github/
-# Bau-Ausgaben der Apps (packaging/build_mac.sh, packaging/build_windows.ps1)
+# Bau-Ausgaben der Apps (packaging/build_mac.sh, build_windows.ps1, build_linux.sh)
 /packaging/build/
 /packaging/dist/
 # selbst gebauter macOS-Decoder (ohne .exe) – kommt in die App, nicht ins Repository

@@ -1,7 +1,7 @@
-# Fertige Apps für macOS und Windows bauen (packaging/build_mac.sh, packaging/build_windows.ps1).
+# Fertige Apps für macOS, Windows und Linux bauen (packaging/build_mac.sh, build_windows.ps1, build_linux.sh).
 #
-#   Push auf einen Zweig  → beide Apps bauen; zum Herunterladen unter „Actions“ → Lauf → „Artifacts“
-#   Tag „v<Version>…“     → zusätzlich ein Release mit .dmg und .zip anlegen (z. B. v1.3.181 oder v1.3.181-mac2)
+#   Push auf einen Zweig  → alle drei Apps bauen; zum Herunterladen unter „Actions“ → Lauf → „Artifacts“
+#   Tag „v<Version>…“     → zusätzlich ein Release mit .dmg, .zip und .tar.gz anlegen (z. B. v1.3.181 oder v1.3.181-mac2)
 #                           Tags mit „-“ werden als Pre-Release (Test) veröffentlicht.
 #   Von Hand              → „Actions“ → „Apps bauen“ → „Run workflow“
 #
@@ -75,10 +75,43 @@ jobs:
           path: packaging/dist/*.zip
           if-no-files-found: error
 
+  linux:
+    name: Linux (x86_64)
+    # Ubuntu 22.04 (glibc 2.35): die App läuft auf dieser und jeder neueren Distribution
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: App bauen
+        env:
+          PYTHON: python             # das Python von setup-python (die Pakete holt das Skript mit apt)
+        run: |
+          sudo apt-get update -qq
+          packaging/build_linux.sh
+
+      - name: Kurzprüfung der Decoder
+        run: |
+          D="packaging/dist/DX Expedition/_internal/decoder"
+          ls "$D"
+          "$D/dxm_lq" tx LQ8 "CQ DN9REH JO62" 1300 /tmp/lq.f32 | grep -q "^SENT CQ DN9REH JO62"
+          "$D/dxm_jtty" tx "CQ DE DN9REH K" | grep -q "^TONES"
+          echo "Decoder laufen"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: packaging/dist/*.tar.gz
+          if-no-files-found: error
+
   release:
     name: Release anlegen
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [macos, windows]
+    needs: [macos, windows, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -124,17 +157,21 @@ jobs:
             echo "**Windows** (64 Bit): \`DX-Expedition-$VERSION-Windows-x64.zip\`"
             echo "- Entpacken und \`DX Expedition.exe\` starten. Python muss nicht installiert sein; Decoder und Hamlib sind dabei."
             echo
+            echo "**Linux** (x86_64, glibc 2.35 oder neuer: Ubuntu 22.04+, Mint 21+, Debian 12+, Fedora 36+ …): \`DX-Expedition-$VERSION-Linux-x86_64.tar.gz\`"
+            echo "- Entpacken, im Ordner \`DX Expedition\` die Datei \`DX Expedition\` starten; \`./ins-menue.sh\` trägt das Programm ins Menü ein."
+            echo "- Decoder für FT8, LQ8, JS8 und JTTY, Hamlib 4.7.2 und PortAudio sind dabei. Was das System dazugeben kann (Sprachausgabe, Schlüsselbund, Rechte an der seriellen Schnittstelle): \`LIESMICH-Linux.txt\` im Ordner."
+            echo
             echo "Einstellungen und Logbuch aus früheren Versionen (auch unter dem früheren Namen) werden übernommen."
             echo "In den fertigen Apps meldet das Programm eine neue Version nur; dafür die neue App laden."
             echo
             echo "SHA-256:"
             echo '```'
-            sha256sum *.dmg *.zip
+            sha256sum *.dmg *.zip *.tar.gz
             echo '```'
           } > notizen.md
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" *.dmg *.zip --clobber
+            gh release upload "$GITHUB_REF_NAME" *.dmg *.zip *.tar.gz --clobber
           else
-            gh release create "$GITHUB_REF_NAME" *.dmg *.zip ${{ steps.v.outputs.vor }} \
-              --verify-tag --title "DX Expedition $VERSION – Apps für macOS und Windows" --notes-file notizen.md
+            gh release create "$GITHUB_REF_NAME" *.dmg *.zip *.tar.gz ${{ steps.v.outputs.vor }} \
+              --verify-tag --title "DX Expedition $VERSION – Apps für macOS, Windows und Linux" --notes-file notizen.md
           fi

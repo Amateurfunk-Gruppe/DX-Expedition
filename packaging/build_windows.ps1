@@ -22,7 +22,8 @@ if (-not (Test-Path "$Venv\Scripts\python.exe")) {
 }
 $Python = "$Venv\Scripts\python.exe"
 & $Python -m pip install -q --upgrade pip
-& $Python -m pip install -q PyQt5 numpy pyinstaller
+# PyQt5 5.15.11: 5.15.12 und 5.15.13 lesen in QCoreApplication::arguments ungültigen Speicher (Absturz unter Linux)
+& $Python -m pip install -q "PyQt5==5.15.11" numpy pyinstaller
 if ($LASTEXITCODE -ne 0) { throw "pip install ist fehlgeschlagen" }
 
 $Ziel = Join-Path $Dist $Name

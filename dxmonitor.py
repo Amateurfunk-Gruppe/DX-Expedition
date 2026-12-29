@@ -4492,6 +4492,8 @@ def main():
             pass
     app = QApplication(sys.argv)
     app.setApplicationName("DX Expedition")
+    if sys.platform.startswith("linux"):
+        app.setDesktopFileName("dx-expedition")     # passt zum Menüeintrag (packaging/build_linux.sh): Symbol im Dock
     if os.path.isfile(os.path.join(HIER, "dxmonitor.ico")):
         app.setWindowIcon(QIcon(os.path.join(HIER, "dxmonitor.ico")))      # alle Fenster: Karte, S-Meter, Dialoge
     import dxm_i18n

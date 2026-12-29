@@ -55,7 +55,8 @@ done
 # ---- 2. Python-Umgebung nur für den Bau ----
 if [ ! -x "$BAU/venv/bin/python" ]; then "$PY" -m venv "$BAU/venv"; fi
 "$BAU/venv/bin/pip" install -q --upgrade pip
-"$BAU/venv/bin/pip" install -q PyQt5 numpy sounddevice pyinstaller
+# PyQt5 5.15.11: 5.15.12 und 5.15.13 lesen in QCoreApplication::arguments ungültigen Speicher (Absturz unter Linux)
+"$BAU/venv/bin/pip" install -q "PyQt5==5.15.11" numpy sounddevice pyinstaller
 
 # ---- 3. Symbol (.icns) aus dxmonitor.ico ----
 IC="$BAU/icon.iconset"; rm -rf "$IC"; mkdir -p "$IC"

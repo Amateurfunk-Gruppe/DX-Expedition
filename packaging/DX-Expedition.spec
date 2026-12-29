@@ -1,10 +1,11 @@
 # -*- mode: python ; coding: utf-8 -*-
-# PyInstaller-Bauplan für DX Expedition – eine Datei für macOS und Windows.
-# Aufruf über packaging/build_mac.sh bzw. packaging/build_windows.ps1 (nicht direkt).
+# PyInstaller-Bauplan für DX Expedition – eine Datei für macOS, Windows und Linux.
+# Aufruf über packaging/build_mac.sh, packaging/build_windows.ps1 bzw. packaging/build_linux.sh (nicht direkt).
 #
 # macOS:   „DX Expedition.app“ (Apple Silicon, ab macOS 15) mit Python, PyQt5, numpy,
 #          sounddevice (PortAudio), Hamlib (aus Homebrew) und dem selbst gebauten Decoder.
 # Windows: Ordner „DX Expedition“ mit „DX Expedition.exe“, Decoder (.exe) und Hamlib.
+# Linux:   Ordner „DX Expedition“ (x86_64) mit Decoder (statisch gebaut), Hamlib und PortAudio.
 # WSJT-X selbst wird nicht eingepackt: jt9/wsprd für die Modi außer FT8 kommen weiter aus der
 # installierten WSJT-X- bzw. WS-Version.
 import glob
@@ -13,6 +14,7 @@ import sys
 
 WURZEL = os.path.abspath(os.path.join(SPECPATH, ".."))
 MAC = sys.platform == "darwin"
+LINUX = sys.platform.startswith("linux")
 NAME = "DX Expedition"
 
 ns = {}
@@ -32,22 +34,27 @@ for ordner in ("flags", "i18n", "sounds", "ui"):
     datas.append((w(ordner), ordner))
 
 binaries = []
-if MAC:
-    # Decoder für macOS (build_mac.sh baut ihn statisch nach packaging/build/decoder)
+if MAC or LINUX:
+    # Decoder (build_mac.sh bzw. build_linux.sh bauen sie statisch nach packaging/build/decoder)
     dec = os.environ.get("DXM_DECODER_DIR") or os.path.join(SPECPATH, "build", "decoder")
     for name in ("dxm_ft8", "dxm_ft8tx", "dxm_tx", "dxm_lq", "dxm_js8", "dxm_jtty"):
         binaries.append((os.path.join(dec, name), "decoder"))
+if MAC:
     # Hamlib aus Homebrew; PyInstaller holt die Abhängigkeiten (libusb) mit und biegt die Pfade um
     binaries.append((os.environ.get("DXM_HAMLIB_DYLIB", "/opt/homebrew/lib/libhamlib.4.dylib"), "."))
+elif LINUX:
+    # Hamlib (build_linux.sh baut eine aktuelle) und PortAudio für sounddevice (dxm_audio_mac lädt sie von hier)
+    binaries.append((os.environ["DXM_HAMLIB_SO"], "."))
+    binaries.append((os.environ.get("DXM_PORTAUDIO_SO", "/usr/lib/x86_64-linux-gnu/libportaudio.so.2"), "."))
 else:
     for f in glob.glob(w("decoder", "*.exe")) + glob.glob(w("decoder", "*.dll")):
         binaries.append((f, "decoder"))
-# für beide: Wörterbuch für JS8-Text, Lizenz der LQ8-Bibliothek, Beschreibung der Decoder
+    # Hamlib für Windows als ganzer Ordner (wird per Pfad geladen, nicht über den Import)
+    datas.append((w("hamlib-win64"), "hamlib-win64"))
+# für alle: Wörterbuch für JS8-Text, Lizenz der LQ8-Bibliothek, Beschreibung der Decoder
 for f in ("js8_woerter.dat", "Lizenz-lq_lib.txt", "LIESMICH.txt"):
     if os.path.isfile(w("decoder", f)):
         datas.append((w("decoder", f), "decoder"))
-    # Hamlib für Windows als ganzer Ordner (wird per Pfad geladen, nicht über den Import)
-    datas.append((w("hamlib-win64"), "hamlib-win64"))
 
 # widgets.* lädt uic beim Öffnen der .ui-Dateien selbst (<header>widgets/….h</header>) – für PyInstaller unsichtbar
 hiddenimports = ["widgets"] + ["widgets." + os.path.basename(f)[:-3] for f in sorted(glob.glob(w("widgets", "*.py")))
@@ -72,7 +79,7 @@ exe = EXE(
     exclude_binaries=True,
     name=NAME,
     console=False,
-    icon=os.environ.get("DXM_ICON") or w("dxmonitor.ico"),
+    icon=None if LINUX else (os.environ.get("DXM_ICON") or w("dxmonitor.ico")),
     target_arch="arm64" if MAC else None,
     codesign_identity=None,
     entitlements_file=None,
