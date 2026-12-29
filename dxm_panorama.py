@@ -1203,7 +1203,8 @@ class TonBild(Bild):
     """Ton-Wasserfall. Für ein ruhiges, sauberes Bild:
     - je Zeile werden mehrere FFTs gemittelt (alle 50 ms eine, 8192 Werte, Hann-Fenster) – das Rauschen wird glatt;
     - jede Zeile bekommt ihren eigenen Rauschboden, gemessen über die Breite (unteres Fünftel je 150 Hz, wie
-      „Abflachen“ in WSJT-X): kein Streifen nach dem Senden, keine dunklen Ränder vom Filter des Funkgeräts;
+      „Abflachen“ in WSJT-X): kein Streifen nach dem Senden. Abgeflacht wird nur der Durchlass des Empfängers,
+      außerhalb der Filterkanten bleibt das Bild dunkel (siehe _boden);
     - Farbe: das Rauschen liegt dunkel auf Stufe 40, jedes dB darüber 8 Stufen – Signale leuchten heraus;
     - REF ist nur noch die Helligkeit (± dB); AUTO = 0 dB."""
     TIEFE_NETZ = 120               # räumlich: 120 Zeilen (24 s bei TEMPO mittel)
@@ -1326,18 +1327,38 @@ class TonBild(Bild):
         if neu:
             self.update()
 
+    RAND_AB, RAND_BIS = 1.5, 8.0   # dB unter dem Rauschen im Durchlass: bis RAND_AB abflachen, ab RAND_BIS nicht mehr
+    KERN = (300.0, 2400.0)         # Hz: hier liegt bei jedem üblichen SSB-Filter der Durchlass
+
     def _boden(self, db):
         """Rauschboden je Spalte (dB): unteres Fünftel in Abschnitten von etwa 150 Hz, dazwischen gerade
-        verbunden, dazu der Abstand zum Median – so liegt das Rauschen überall gleich hoch, auch am Rand des Filters."""
+        verbunden, dazu der Abstand zum Median – so liegt das Rauschen im Durchlass des Empfängers überall gleich.
+
+        Abgeflacht wird nur der Durchlass. Wo ein Abschnitt deutlich unter dessen Rauschen liegt (jenseits der
+        Filterkante, unter dem Hochpass am Tonanfang), gilt das Rauschen des Durchlasses als Boden: dort bleibt das
+        Bild dunkel, und die Kante ist als Kante zu sehen. Folgte der Boden dem steilen Abfall, läge er an der Kante
+        zu tief – die Kante leuchtete wie ein starkes Signal, und der leere Bereich dahinter sähe aus wie Empfang."""
         P = len(db)
         hz_spalte = (self.fbis - self.fstart) / float(P)
         seg = max(16, int(150.0 / max(0.1, hz_spalte)))
         n = max(2, P // seg)
         teile = np.array_split(db, n)
         werte = np.array([np.percentile(t, 20) for t in teile], np.float32)
-        mitten = np.array([i * seg + len(t) / 2.0 for i, t in enumerate(teile)], np.float32)
-        boden = np.interp(np.arange(P), mitten, werte).astype(np.float32)
-        return boden + float(np.median(db - boden))
+        grenzen = np.cumsum([0] + [len(t) for t in teile])
+        mitten = ((grenzen[:-1] + grenzen[1:]) / 2.0).astype(np.float32)
+        f_mitte = self.fstart + mitten * hz_spalte
+        kern = werte[(f_mitte >= self.KERN[0]) & (f_mitte <= self.KERN[1])]
+        if len(kern) < 4:
+            kern = werte
+        bezug = float(np.percentile(kern, 30))                  # Rauschen im Durchlass, breite Signale zählen nicht
+        tiefer = np.maximum(bezug - werte, 0.0)
+        k = np.clip((tiefer - self.RAND_AB) / (self.RAND_BIS - self.RAND_AB), 0.0, 1.0)
+        spalten = np.arange(P)
+        boden = np.interp(spalten, mitten, werte + k * tiefer).astype(np.float32)
+        drin = np.interp(spalten, mitten, k) < 0.5              # Spalten im Durchlass
+        if int(drin.sum()) < P // 10:
+            drin = np.ones(P, bool)
+        return boden + float(np.median((db - boden)[drin]))
 
     def _zeile(self, spek, t_ms):
         lin = spek[:self._kmax]
@@ -1849,7 +1870,7 @@ class BandBild(Bild):
             t += schritt
 
     def _skala(self, p, w, h, h_kurve, y_skala):
-        # was der Ton-Wasserfall zeigt (Dial + 0 … 3000 Hz): orange Leiste mit der Betriebsart
+        # Bereich der Betriebsart (Dial + 0 … höchstens 3000 Hz, siehe WasserfallNeu._durchlass): orange Leiste
         if self.hz:
             a, e = self.hz + self.durchlass[0], self.hz + self.durchlass[1]
             xa, xe = max(0.0, self.x_von(a)), min(float(w), self.x_von(e))
@@ -2070,7 +2091,7 @@ class WasserfallNeu(QWidget):
         except (TypeError, ValueError):
             bis, start = 3000, 0
         t.bereich_setzen(start, bis)
-        self.band.durchlass = (t.fstart, t.fbis)
+        self.band.durchlass = self._durchlass()
         t.balken = bool(m.get("WfBalken", True))
         t.zeitstempel = int(m.get("WfZeit", 2) or 0)
         t.rufzeichen_an = bool(m.get("WfCalls", True))
@@ -2079,11 +2100,21 @@ class WasserfallNeu(QWidget):
         self.band.rufzeichen_an, self.band.land_an = t.rufzeichen_an, t.land_an       # dieselben Schilder im Band
         self.band.update()
 
+    BAND_BIS = 3000                # Hz über dem Dial: so weit reicht die Leiste der Betriebsart im Band-Wasserfall
+
+    def _durchlass(self):
+        """Bereich der Betriebsart im Band-Wasserfall (orange Leiste, steht in der Mitte): vom Anfang des
+        Ton-Wasserfalls bis höchstens 3 kHz über dem Dial. Zeigt der Ton-Wasserfall mehr (bis 5 kHz), bleiben Leiste
+        und Ausschnitt, wo sie sind – sonst rutschte das Band-Bild mit jeder Wahl von „BIS“ und der Anfang der Leiste
+        läge am Bildrand."""
+        t = self.ton
+        return (t.fstart, min(t.fbis, max(t.fstart + 500, self.BAND_BIS)))
+
     def _bis_gewaehlt(self, hz):
         self.m["WfBis"] = int(hz)
         self.m["WfBisAn"] = True
         self.ton.bereich_setzen(self.ton.fstart, hz)
-        self.band.durchlass = (self.ton.fstart, self.ton.fbis)
+        self.band.durchlass = self._durchlass()
         wide = getattr(self.app, "wide", None)                # der Wasserfall aus WSJT-X zeigt dieselbe Breite
         if wide is not None and hasattr(wide, "sbBis"):
             wide.sbBis.blockSignals(True)

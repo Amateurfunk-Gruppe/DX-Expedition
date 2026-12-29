@@ -3,6 +3,18 @@ DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.3.182  (29.12.2026 15:15)
+  - Neuer Wasserfall (Ton): Abgeflacht wird nur noch der Durchlass des Empfängers. Bisher zog das Programm auch
+    den leeren Bereich jenseits der Filterkanten auf die Höhe des Rauschens. Mit „BIS 5 kHz“ sah es deshalb so
+    aus, als käme bis 5 kHz Empfang an, und die Filterkanten leuchteten wie starke Signale: ein roter Fleck
+    ganz links und ein heller Buckel bei etwa 3 kHz. Jetzt bleibt es außerhalb des Filters dunkel, und die Kante
+    ist als Kante zu sehen. Im Durchlass ist das Bild unverändert.
+  - Neuer Wasserfall (Band): Die orange Leiste der Betriebsart (Dial + 0 … 3 kHz) und der Ausschnitt bleiben
+    stehen, wenn im Ton-Wasserfall „BIS 3,5 / 4 / 5 kHz“ gewählt wird. Bisher rutschte das Band-Bild mit jeder
+    Wahl; bei ±5 kHz am Funkgerät und „BIS 5 kHz“ lag der Anfang der Leiste genau am Bildrand.
+  - Stand der Prüfung: mit nachgebildetem Empfängerrauschen geprüft (Filterkante an 129 Stellen), nicht am
+    Funkgerät.
+
 v1.3.181  (29.12.2026 13:58)
   - Behoben (Fehler seit 1.3.168): Nach dem Umstellen der Sprache schloss sich das Programm und startete nicht
     wieder. Dasselbe galt für den Neustart nach einem Update. Ursache war die Absturzaufzeichnung aus 1.3.168:
