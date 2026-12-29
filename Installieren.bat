@@ -1,11 +1,19 @@
 @echo off
-rem Einmalig: Python (falls noetig), Qt-Bibliothek (PyQt5) und numpy fuer WSJT-X DX Expedition installieren
+rem Einmalig: Python (falls noetig), Qt-Bibliothek (PyQt5) und numpy fuer DX Expedition installieren
 setlocal EnableDelayedExpansion
 cd /d "%~dp0"
-title WSJT-X DX Expedition - Installation
+title DX Expedition - Installation
+if not exist "%~dp0dxmonitor.py" (
+  echo.
+  echo  Hier fehlen die Programmdateien. Bitte die ZIP-Datei erst vollstaendig in einen Ordner
+  echo  entpacken und Installieren.bat dann in diesem Ordner starten.
+  echo.
+  pause
+  exit /b 1
+)
 echo.
-echo  WSJT-X DX Expedition - Installation
-echo  ===================================
+echo  DX Expedition - Installation
+echo  ============================
 echo.
 
 rem ---- 1. Ein echtes Python suchen -------------------------------------------
@@ -70,7 +78,8 @@ echo.
 %PY% -m pip install --user --upgrade --disable-pip-version-check PyQt5 numpy
 if errorlevel 1 (
   echo.
-  echo  Die Installation hat nicht geklappt. Bitte die Meldung oben abfotografieren und schicken.
+  echo  Die Installation hat nicht geklappt. Die Startpruefung sucht jetzt die Ursache.
+  %PY% "%~dp0dxm_start.py"
   echo.
   pause
   exit /b 1
@@ -95,10 +104,20 @@ if exist "%~dp0piper\de_DE-thorsten-medium.onnx.json" (
 
 rem ---- 5. Verknuepfung mit eigenem Symbol auf dem Desktop -----------------------
 if exist "%~dp0dxmonitor.ico" (
-  powershell -NoProfile -ExecutionPolicy Bypass -Command "$d=[Environment]::GetFolderPath('Desktop'); $s=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $d 'WSJT-X DX Expedition.lnk')); $s.TargetPath='%~dp0WSJT-X DX Expedition starten.bat'; $s.WorkingDirectory='%~dp0.'; $s.IconLocation='%~dp0dxmonitor.ico,0'; $s.WindowStyle=7; $s.Description='WSJT-X DX Expedition by DN9REH'; $s.Save()" && echo  Verknuepfung "WSJT-X DX Expedition" mit Symbol liegt auf dem Desktop.
+  powershell -NoProfile -ExecutionPolicy Bypass -Command "$d=[Environment]::GetFolderPath('Desktop'); $s=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $d 'DX Expedition.lnk')); $s.TargetPath='%~dp0DX Expedition starten.bat'; $s.WorkingDirectory='%~dp0.'; $s.IconLocation='%~dp0dxmonitor.ico,0'; $s.WindowStyle=7; $s.Description='DX Expedition by DN9REH'; $s.Save()" && echo  Verknuepfung "DX Expedition" mit Symbol liegt auf dem Desktop.
 )
 
+
+rem ---- 6. Pruefen, ob das Programm wirklich startet ------------------------------
+%PY% "%~dp0dxm_start.py" installation
+if errorlevel 1 (
+  echo.
+  echo  Die Installation ist durch, aber DX Expedition startet noch nicht. Oben steht die Ursache.
+  echo.
+  pause
+  exit /b 1
+)
 echo.
-echo  Fertig. Jetzt "WSJT-X DX Expedition" auf dem Desktop doppelklicken.
+echo  Fertig. Ab jetzt "DX Expedition" auf dem Desktop doppelklicken.
 echo.
 pause

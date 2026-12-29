@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Senden wie WSJT-X:
 - Signal: decoder/dxm_ft8tx.exe ruft die WSJT-X-Routinen genft8 + gen_ft8wave auf
-  (79 Töne, 48000 Hz, BT 2,0) – genau wie mainwindow.cpp.
+  (79 Töne, 48000 Hz, BT 2,0) – genau wie mainwindow.cpp. LQ8: decoder/dxm_lq.exe, JS8: decoder/dxm_js8.exe.
 - Zeitablauf wie Modulator.cpp: Ton beginnt 0,5 s nach Periodenbeginn (FT8). Bei spätem Start
   wird der Anfang übersprungen, damit das Signal zeitlich richtig liegt.
 - Pegel: Pwr-Regler = Dämpfung in dB (wie WSJT-X outAttenuation, 0,1 dB je Schritt).
@@ -40,19 +40,44 @@ def tx_exe():
 def erzeugen(nachricht, f0, mode="FT8", periode=15.0, sub=0):
     """(gesendete Nachricht, float32-Abtastwerte) oder Fehler (Exception)."""
     datei = os.path.join(tempfile.gettempdir(), "dxe_tx_%d.f32" % os.getpid())
-    exe = tx_exe()
-    if os.path.basename(exe).startswith("dxm_tx"):
-        args = [exe, mode, nachricht[:37], "%.1f" % f0, datei, "%g" % periode, str(int(sub))]
-    else:                                   # alter Sender: nur FT8
-        if mode != "FT8":
-            raise RuntimeError("Senden in %s braucht decoder/dxm_tx.exe" % mode)
-        args = [exe, nachricht[:37], "%.1f" % f0, datei]
-    r = subprocess.run(args, capture_output=True, text=True, timeout=20,
+    anzeige = None
+    if mode == "LQ8":                       # eigenes Programm (Bibliothek lq_lib)
+        import dxm_modi
+        exe = dxm_modi.lq_exe()
+        if not exe:
+            raise RuntimeError("Senden in LQ8 braucht decoder/dxm_lq.exe")
+        args = [exe, "tx", "LQ8", " ".join(nachricht.split()), "%.1f" % f0, datei]
+    elif mode == "JS8":                     # nachricht = „RAHMEN|Rahmenart|Text zur Anzeige“ (ein Rahmen je Aussendung)
+        import dxm_modi
+        import dxm_js8
+        exe = dxm_modi.js8_exe()
+        if not exe:
+            raise RuntimeError("Senden in JS8 braucht decoder/dxm_js8.exe")
+        teile = nachricht.split("|", 2)
+        if len(teile) < 2 or not dxm_js8.gueltiger_rahmen(teile[0]):
+            raise RuntimeError("JS8: kein gültiger Rahmen")
+        anzeige = teile[2] if len(teile) > 2 else dxm_js8.lesen(teile[0], int(teile[1]))["text"].strip()
+        args = [exe, "tx", dxm_js8.tempo(periode)["m"], teile[0], str(int(teile[1])), "%.1f" % f0, datei]
+    else:
+        exe = tx_exe()
+        if os.path.basename(exe).startswith("dxm_tx"):
+            args = [exe, mode, nachricht[:37], "%.1f" % f0, datei, "%g" % periode, str(int(sub))]
+        else:                                   # alter Sender: nur FT8
+            if mode != "FT8":
+                raise RuntimeError("Senden in %s braucht decoder/dxm_tx.exe" % mode)
+            args = [exe, nachricht[:37], "%.1f" % f0, datei]
+    try:
+        os.remove(datei)                    # keine Reste einer früheren Aussendung, falls das Programm nichts schreibt
+    except OSError:
+        pass
+    r = subprocess.run(args, capture_output=True, text=True, timeout=20, encoding="latin-1",
                        creationflags=0x08000000 if os.name == "nt" else 0)
     gesendet = ""
     for z in r.stdout.splitlines():
         if z.startswith("SENT "):
             gesendet = z[5:].strip()
+    if anzeige is not None and gesendet:
+        gesendet = anzeige
     if r.returncode != 0 or not os.path.isfile(datei):
         raise RuntimeError("%s-Signal konnte nicht erzeugt werden: %s" % (mode, r.stderr.strip() or r.stdout.strip() or r.returncode))
     welle = np.fromfile(datei, dtype=np.float32)
@@ -63,10 +88,25 @@ def erzeugen(nachricht, f0, mode="FT8", periode=15.0, sub=0):
     return gesendet, welle
 
 
+class Dauerton:
+    """Dauerton für „Abstimmen“ (WSJT-X Tune: Ton auf der Tx-Frequenz).
+    Die Abtastwerte entstehen erst beim Abspielen, Stück für Stück. Vorab berechnet belegte der Ton beim Erzeugen
+    ein Vielfaches seiner Größe – bei einer Stunde (Abstimm-Wächter aus) mehrere Gigabyte Arbeitsspeicher."""
+
+    def __init__(self, f0, sekunden):
+        self.f0, self.n = float(f0), int(RATE * sekunden)
+
+    def __len__(self):
+        return self.n
+
+    def __getitem__(self, k):
+        start, stop, _ = k.indices(self.n)
+        t = np.arange(start, stop) / RATE
+        return np.sin(2 * np.pi * self.f0 * t).astype(np.float32)
+
+
 def ton(f0, sekunden):
-    """Dauerton für „Abstimmen“ (WSJT-X Tune: Ton auf der Tx-Frequenz)."""
-    t = np.arange(int(RATE * sekunden)) / RATE
-    return np.sin(2 * np.pi * f0 * t).astype(np.float32)
+    return Dauerton(f0, sekunden)
 
 
 def ausgabe_finden(name):
@@ -269,6 +309,16 @@ class Sender(QObject):
                 if warten < 0:
                     start_ab = int(-warten * RATE)
                     warten = 0
+                vor = float(self.c.get("TxDelay", 0.2) or 0.2)
+                if mode == "JS8" and warten > vor + 0.1:
+                    # JS8: das Signal wird schon vor dem Periodenanfang gerechnet (der Ton soll pünktlich und vollständig
+                    # kommen). Die PTT schaltet trotzdem erst kurz vor dem Ton – bis dahin wird noch empfangen.
+                    ziel = time.time() + warten - vor - 0.1
+                    while time.time() < ziel and not self.stop.is_set():
+                        time.sleep(0.005)
+                    if self.stop.is_set():
+                        return
+                    warten = vor + 0.1
             self.cat.ptt(True)
             self.beginn.emit(gesendet)
             if not tune:
@@ -284,7 +334,7 @@ class Sender(QObject):
                 time.sleep(float(self.c.get("TxDelay", 0.2) or 0.2))
             if not self.stop.is_set() and start_ab < len(welle):
                 with self._wechsel_lock:
-                    self._puffer = Puffer(welle[start_ab:])
+                    self._puffer = Puffer(welle if tune else welle[start_ab:])      # Dauerton: nicht am Stück ausrechnen
                     self._lauf_info = (f0, periode_start, start_ab) if not tune else None
                 self._ausgabe().spielen(self._puffer, self._pcm, self.stop)
         except Exception as e:

@@ -4,12 +4,13 @@
 Quellen ohne API-Schlüssel, wie in der ersten Version:
   - NASA GIBS: Blue Marble (Satellit) und VIIRS City Lights (Stadtlichter bei Nacht)
   - OpenStreetMap
-Jede geladene Kachel wird auf der Festplatte gespeichert (%LOCALAPPDATA%\\WSJT-X DX Expedition\\Kacheln).
+Jede geladene Kachel wird auf der Festplatte gespeichert (%LOCALAPPDATA%\\DX Expedition\\Kacheln).
 Die NASA-Karten lassen sich vorab komplett herunterladen und laufen dann ohne Internet.
 OpenStreetMap verbietet das Massen-Herunterladen; dort wird nur gespeichert, was angesehen wurde.
 """
 import math
 import os
+import dxm_ordner
 import threading
 import time
 import urllib.request
@@ -24,7 +25,7 @@ except ImportError:          # ohne numpy keine Stadtlichter
     np = None
 
 from version import VERSION as _V
-VERSION = "WSJT-X-DX-Expedition/" + _V
+VERSION = "DX-Expedition/" + _V
 TEST_URL = os.environ.get("DXM_TILE_URL", "")     # nur für Tests: http://127.0.0.1:8766/{layer}/{z}/{x}/{y}
 
 
@@ -56,7 +57,7 @@ QUELLE = {
 
 
 def ordner():
-    return os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "WSJT-X DX Expedition", "Kacheln")
+    return os.path.join(dxm_ordner.daten_ordner(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")), "Kacheln")
 
 
 def kacheln_bis(zmax):

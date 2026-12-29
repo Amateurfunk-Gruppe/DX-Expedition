@@ -1,7 +1,223 @@
-WSJT-X DX Expedition – Versionen
-================================
+DX Expedition – Versionen
+=========================
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
+
+v1.3.177  (29.12.2026 10:22)
+  - JS8, Liste der Rufzeichen: Die Spalten füllen die ganze Breite. Breite am Spaltenrand ziehen, Reihenfolge am
+    Spaltenkopf ziehen, rechte Maustaste auf dem Kopf blendet Spalten ein und aus oder setzt sie zurück.
+  - Breite, Reihenfolge und Sortierung bleiben gespeichert. Wird das Feld breiter, wachsen alle Spalten mit.
+
+v1.3.176  (29.12.2026 10:19)
+  - JS8: Der Abstand zwischen den drei Spalten ist links und rechts gleich groß. Oben, unten und außen schließen
+    alle drei Spalten auf gleicher Höhe ab.
+
+v1.3.175  (29.12.2026 10:16)
+  - Bandaktivität, Rx-Frequenz und die Felder in JS8 haben rundherum den gleichen Rahmen. Vorher war er bei den
+    Textfenstern nur unten zu sehen, bei der Rufzeichenliste auf allen Seiten.
+  - JS8: In der Rufzeichenliste steht „km“ direkt neben dem Locator statt weit rechts.
+
+v1.3.174  (29.12.2026 10:12)
+  - JS8: Leiste zwischen Verlauf und Textfeld. Nach oben ziehen: größeres Textfeld, nach unten: mehr Verlauf.
+  - JS8: Höhe des Textfelds und Breite der drei Spalten bleiben jetzt auch erhalten, wenn das Programm in JS8
+    beendet wird.
+
+v1.3.173  (29.12.2026 10:05)
+  - Neu: Amateurfunk und CB-Funk getrennt. Einstellungen → Allgemein: Haken „CB-Funk“ unter dem eigenen
+    Rufzeichen, dann erscheint ein zweites Feld für das CB-Rufzeichen. Das Programm wechselt nach der Frequenz:
+    von 25 bis 28 MHz gilt das CB-Rufzeichen, sonst das Amateurfunk-Rufzeichen. Oben rechts steht, welches gilt.
+  - Beim Wechsel wird das Senden beendet, eine angefangene Nachricht oder ein QSO wird verworfen.
+  - Sperre: Zwischen 25 und 28 MHz wird nie mit dem Amateurfunk-Rufzeichen gesendet, auf Amateurfunkbändern nie
+    mit dem CB-Rufzeichen. Ohne CB-Rufzeichen ist dort nur Empfang möglich.
+  - LoTW, QRZ, Cloudlog und PSK Reporter bekommen nichts vom CB-Funk; CB-QSOs stehen mit Band 11m im Log.
+
+v1.3.172  (29.12.2026 10:00)
+  - JS8: neue Ansicht mit drei Spalten, Aufteilung wie in JS8Call. Links die Bandaktivität, in der Mitte der
+    Verlauf mit großem Textfeld und den Knöpfen direkt darunter, rechts die gehörten Rufzeichen der letzten
+    Stunde mit Alter, dB, Hz, Locator und km. Die Breiten lassen sich verschieben und bleiben gespeichert.
+  - Klick auf ein Rufzeichen: diese Station anschreiben. Klick auf „alle“: der Text geht an alle.
+  - Textfeld mehrzeilig, Enter sendet. Unten rechts steht, wie der Text Rahmen für Rahmen hinausgeht.
+  - In den anderen Betriebsarten ändert sich nichts, dort steht in der Mitte wie bisher „Rx-Frequenz“.
+
+v1.3.171  (29.12.2026 09:55)
+  - JS8: Empfänger ist nur noch, wen man in JS8 wirklich auswählt (Doppelklick oder Eintrag in „DX Call“). Eine
+    Station vom Vortag oder aus FT8, die noch im Feld steht, zählt nicht mehr: dann steht dort „an alle:“.
+  - JS8: Knopf ✕ neben dem Empfänger wählt die Station wieder ab, der Text geht an alle.
+
+v1.3.170  (29.12.2026 09:51)
+  - JS8: Beim Rufen von CQ stand vor dem Eingabefeld „an HB3YUF:“, wenn noch eine Station gewählt war. Jetzt
+    steht dort immer, an wen der Text wirklich geht – bei CQ und Heartbeat „an alle:“.
+  - JS8: Der Heartbeat ging bei gewählter Station an diese Station statt an alle. Behoben, ebenso bei
+    Gruppen (@…).
+
+v1.3.169  (29.12.2026 09:47)
+  - Neu: Reiter „Statistik“ – was wurde gehört und was gearbeitet. Aufteilung nach Betriebsart, Band, beidem
+    oder Land, Zeitraum von heute bis gesamt, Filter für Band und Mode.
+  - Gehört: Stationen, Länder, Meldungen, größte Entfernung. Gearbeitet: QSOs, Stationen, Länder, bestätigt.
+    „Neue Länder“: gehört, aber laut Logbuch dort noch nie gearbeitet (Maus auf die Zahl zeigt die Namen).
+  - Gehörte Stationen werden ab jetzt je Tag mitgeschrieben (Datenordner, Unterordner „Gehoert“). Beim ersten
+    Start kommen die letzten 24 Stunden dazu. Unsichere Dekodierungen und CB-Funk zählen nicht.
+  - Startbericht: nennt nur noch die Python-Pakete, die das Programm braucht, nicht mehr alle auf dem Rechner.
+
+v1.3.168  (29.12.2026 09:35)
+  - Neu: Startprüfung („Start pruefen.bat“). Startet das Programm auf einem Rechner nicht, prüft sie Schritt für
+    Schritt Python, Programmordner, PyQt5, numpy, Qt-Fenster und den echten Programmstart und nennt die Ursache.
+  - Knopf „Reparieren“: installiert fehlende oder beschädigte Bibliotheken neu und holt fehlende oder veränderte
+    Programmdateien von GitHub. Die bisherigen Dateien kommen in den Ordner „_update_sicherung“.
+  - Startet das Programm nicht oder stürzt es im Betrieb ab, öffnet sich ein Fenster – auch bei einem harten
+    Absturz, bei dem das Programm selbst nichts mehr melden kann. Mit „Bericht speichern …“ entsteht eine
+    Textdatei, Vorschlag ist der Desktop. Verschickt wird nichts; Kennwörter, Schlüssel und der Name des
+    Windows-Kontos stehen nicht darin.
+  - Installieren.bat prüft am Ende, ob das Programm wirklich startet.
+  - Qt sucht seine Teile nicht mehr in den Ordnern anderer Programme (Umgebungsvariable QT_PLUGIN_PATH).
+  - Start aus dem geöffneten ZIP heraus: Hinweis, dass die Datei erst entpackt werden muss.
+  - Stand der Prüfung: mit absichtlich beschädigten Programmordnern geprüft, unter Windows noch nicht gelaufen.
+
+v1.3.167  (29.12.2026 03:05)
+  - Neu: Betriebsart LQ8 (lq8.org, Luis Quesada HB9IPH) mit Empfang und Senden. LQ8 läuft im selben
+    15-Sekunden-Takt wie FT8, ein QSO hat vier Schritte: CQ · Anruf mit Locator und Rapport (Tx1) · „R + Rapport“,
+    darin steckt schon das 73 (Tx3) · 73 (Tx4). Tx2 und Tx5 gibt es in LQ8 nicht, sie sind gesperrt.
+      · Auto-Seq führt beide Rollen: Wer anruft, sendet nach dem „R + Rapport“ der Gegenstation sein 73 und loggt.
+        Wer CQ gerufen hat, antwortet auf den Anruf mit „R + Rapport“ und loggt beim 73 der Gegenstation.
+      · Rapporte gehen in LQ8 von -26 bis +05 dB; was darüber oder darunter liegt, wird auf die Grenze gesetzt.
+      · Die Sammelantwort einer DX-Station an zwei Anrufer („<A> R+05 <B> R-03 <DX>“) wird verstanden und dem
+        richtigen Anrufer zugeordnet. Selbst gesendet wird sie nicht.
+      · Frequenzen (Bandliste und Bandknöpfe): 7,084 · 10,146 · 14,084 · 18,106 · 21,084 · 24,925 · 28,084 MHz.
+        Auf den übrigen Bändern gibt es noch keine LQ8-Frequenz; dort bleibt die FT8-Frequenz stehen.
+      · Nachrichten, die der Decoder erst mit seiner gründlichen Suche findet, tragen ein „?“. Passt eine solche
+        Nachricht zu keiner echten Station (Rufzeichen ohne Land, Locator weit neben dem Land, bei Nachrichten
+        ohne Locator keine der Stationen bisher gehört), erscheint sie nicht in der Bandaktivität, sondern nur
+        unter Stationen → False Decodes. Im Test auf 456 Aufnahmen mit dichtem FT8-Betrieb kamen 7
+        Falschdekodierungen, alle über die gründliche Suche; die Nachprüfung hat alle 7 aussortiert.
+      · Hound gibt es weiter nur in FT8.
+  - Neu: Betriebsart JS8 (wie JS8Call) mit Empfang und Senden – freier Text statt fester QSO-Schritte. In JS8
+    steht an der Stelle der Tx-Felder die Seite „JS8“: Verlauf, Eingabefeld und „Senden“.
+      · Vier Geschwindigkeiten: Normal 15 s, Schnell 10 s, Turbo 6 s, Langsam 30 s. Empfangen werden immer alle
+        vier.
+      · Eine Nachricht geht in Rahmen hinaus, ein Rahmen je Periode. Beim Tippen steht über dem Feld, wie viele
+        Rahmen es werden und wie lange das dauert („4 Rahmen · 60 s“), beim Senden „Rahmen 2 von 4 · noch 28 s“.
+      · Ein Rahmen beginnt immer am Periodenanfang. Wer später abschickt, sendet ab der nächsten Periode
+        vollständig.
+      · „Tx anhalten“ beendet den laufenden Rahmen und verwirft den Rest der Nachricht.
+      · Knöpfe für die üblichen Meldungen: CQ, HB (Heartbeat), SNR?, GRID?, Rapport, 73. Sie schreiben den Text
+        ins Feld; abgeschickt wird mit Enter oder „Senden“.
+      · Gesendet wird nur, was abgeschickt wurde: keine Heartbeat-Schleife, keine selbsttätigen Antworten.
+      · Mehrteilige Nachrichten werden je Frequenz zusammengesetzt: Rahmen gehören zusammen, wenn sie höchstens 10
+        Hz auseinander liegen. Fehlt ein Rahmen, steht dort „…“. Das Ende-Kennzeichen schließt die Nachricht
+        sofort ab, sonst zwei Perioden ohne Rahmen oder eine neue Nachricht auf derselben Frequenz.
+      · Im Verlauf stehen Nachrichten an dich, die Nachrichten der gewählten Station und was du gesendet hast. Der
+        Verlauf bleibt erhalten, solange das Programm läuft – auch wenn du zwischendurch eine andere Station
+        wählst.
+      · Rapport und Locator fürs Logbuch kommen aus den festen JS8-Meldungen (SNR, GRID, Heartbeat). Geloggt wird
+        mit „QSO loggen“.
+      · Hound, „Tx even/1st“, Auto-Seq und die Tx-Felder sind in JS8 gesperrt.
+      · Die dB-Werte sind die von JS8Call. Bei gleichem Signal liegen sie unter denen von FT8 – bei Normal rund 8
+        bis 10 dB, bei Turbo mehr, bei Langsam weniger.
+  - Neu: Mitlesen – FT8, LQ8 und JS8 werden gleichzeitig aus derselben Aufnahme dekodiert. Menü Modus: „FT8
+    mitlesen“, „LQ8 mitlesen“, „JS8 mitlesen“ (Vorgabe: alle an). Die gewählte Betriebsart wird immer dekodiert.
+      · Bandaktivität und Rx-Frequenz haben die Spalte „Mode“ mit der Betriebsart jeder Zeile, jede in ihrer
+        Farbe. Sie steht an der Stelle des Zeichens „~“.
+      · Doppelklick auf eine Zeile wechselt in ihre Betriebsart: bei FT8 und LQ8 beginnt der QSO-Ablauf, bei JS8
+        öffnet sich die Chat-Seite mit der Station als Empfänger. Frequenz und Fenster bleiben dabei stehen.
+      · Statuszeile: Zähler „FT8 24 · LQ8 3 · JS8 5“ – Stationen je Betriebsart in den letzten zwei Minuten.
+      · Hervorhebung und Alarm „ruft mich“ gelten für alle drei Betriebsarten, auch für mitgelesene Zeilen.
+      · Menü Filter: „JS8-Heartbeats ausblenden“.
+      · QSO-Ablauf und die Meldungen an Logbuchprogramme (UDP) folgen nur der gewählten Betriebsart.
+  - Wechsel der Betriebsart (Menü, Knopf oder Doppelklick): Eine laufende Aussendung wird beendet, Tx geht aus,
+    QSO-Ablauf und Hound werden zurückgesetzt. Das gilt für alle Betriebsarten.
+  - Hinweis, wenn in einer Betriebsart auf der Frequenz einer anderen gearbeitet wird (zum Beispiel JS8 auf der
+    FT8-Frequenz nach einem Doppelklick): gelbes Feld „JS8 auf FT8-Frequenz“ in der Statuszeile und beim
+    Einschalten von Tx ein Balken im Fenster Rx-Frequenz. Gesperrt wird nichts.
+  - Logbuch: LQ8 und JS8 stehen als MODE MFSK mit SUBMODE LQ8 bzw. JS8 im Log. LQ8 ist noch nicht in der
+    ADIF-Liste: Für LoTW und QRZ.com geht es als MODE DATA mit SUBMODE LQ8 hinaus, für eQSL als MFSK ohne Submode
+    (Vorgabe von lq8.org). „Gearbeitet“ wird je Betriebsart geführt.
+  - „Frei“ (freie Stelle suchen) rechnet mitgelesene LQ8- und JS8-Signale als belegt und kennt die Breite der
+    JS8-Geschwindigkeiten. PSK Reporter bekommt jede Meldung mit ihrer Betriebsart.
+  - Ordner „decoder“: dxm_lq.exe (LQ8) und dxm_js8.exe (JS8), jeweils Empfang und Sendesignal, dazu
+    js8_woerter.dat (Wörterbuch für JS8-Text), die Quelltexte, die Bauanleitungen und die Lizenz der
+    LQ8-Bibliothek. Im Decoder aus dem JS8Call-Quelltext sind zwei Fehler berichtigt: Die Ergebnisse schwankten
+    von Lauf zu Lauf, und kräftige Signale in „Schnell“ und „Turbo“ wurden zum Teil nicht dekodiert (letzter
+    Rahmen einer Nachricht).
+  - Stand der Prüfung: LQ8 und JS8 sind mit Testsignalen geprüft (eigene Sendesignale durch die eigenen Decoder,
+    gemischte Aufnahmen mit FT8). Im Funkbetrieb und unter Windows sind sie noch nicht gelaufen.
+
+v1.3.166  (28.12.2026 23:47)
+  - Das Programm heißt jetzt „DX Expedition“ (bisher „WSJT-X DX Expedition“). WSJT-X ist der Name des
+    Programms von Joe Taylor K1JT und dem WSJT-Entwicklerteam; ein darauf aufbauendes, geändertes Programm soll
+    diesen Namen nicht im Titel tragen. Der Hinweis „basiert auf WSJT-X“ steht im Fenster „Über“ und in der
+    README. Am Programm selbst ändert sich dadurch nichts.
+      · Neuer Name in Fenstertiteln, Meldungen, Fehlerbericht, ADIF-Export und beim Melden an PSK Reporter
+        (dort jetzt „DX Expedition v…“), ebenso bei allen Abfragen im Netz.
+      · Die Startdateien heißen jetzt „DX Expedition starten.bat“ und „DX Expedition.pyw“. Die Dateien mit dem
+        früheren Namen bleiben bei einem Update liegen und funktionieren weiter, gehören aber nicht mehr zum
+        Programm und können gelöscht werden.
+      · Verknüpfung: „Desktop-Verknuepfung.bat“ legt „DX Expedition“ auf den Desktop; die alte Verknüpfung kann
+        danach gelöscht werden.
+      · Einstellungen, Protokoll, Logbuch-Daten und Karten bleiben, wo sie sind: Ein vorhandener Datenordner mit
+        dem früheren Namen wird weiter benutzt, nichts wird verschoben. Nur neue Installationen legen den
+        Ordner unter dem neuen Namen an.
+      · Update: Das Programm findet seine Updates bei GitHub unter dem neuen und unter dem früheren
+        Projektnamen.
+      · Unverändert: die Kennung „WSJT-X“ in den UDP-Meldungen an Zusatzprogramme (GridTracker, JTAlert,
+        Logbücher, Rotor), weil diese Programme den Absender daran erkennen.
+
+v1.3.165  (28.12.2026 23:08)
+  - Fehler behoben: Beim normalen Start (über die Startdatei, nicht über dxmonitor.py) wurden unerwartete
+    Fehler nicht protokolliert, und das Programm beendete sich dabei ohne jede Meldung. Die Fehlerbehandlung war
+    nur eingerichtet, wenn dxmonitor.py direkt gestartet wurde. Jetzt steht jeder unerwartete Fehler mit
+    seiner Herkunft im Protokoll („Unerwarteter Fehler: …“), das Programm läuft weiter, und die Statuszeile
+    weist auf den Fehlerbericht hin. Das gilt auch für Fehler in Hintergrund-Abläufen (Empfang, Netz,
+    Funkgerät). Wiederholt sich ein Fehler an derselben Stelle, steht er einmal ausführlich im Protokoll
+    und danach höchstens einmal je Minute als kurze Zeile.
+  - Fehler behoben: „Abstimmen“ mit abgeschaltetem Abstimm-Watchdog (Einstellungen → Allgemein) belegte
+    mehrere Gigabyte Arbeitsspeicher, weil der Ton für eine ganze Stunde vorab berechnet wurde. Der Ton
+    entsteht jetzt beim Abspielen Stück für Stück; er selbst ist unverändert.
+  - Karte mit „Funkwellen“: Die Bewegung hat das Programm bei vielen Stationen fast vollständig
+    ausgelastet, solange der Reiter „Karte“ offen war – es reagierte dann träge. Jetzt richtet sich die
+    Zahl der Bilder nach der Dauer eines Kartenbildes (höchstens etwa 40 % der Rechenzeit), und ein Bild
+    ist schneller fertig: Die Bögen werden einmal gebaut statt bei jedem Bild, und die Einordnung einer
+    Station (DX-Expedition, gesucht, ruft mich) wird fürs Zeichnen gut eine Sekunde lang gemerkt. Das
+    Kartenbild selbst ist unverändert; die Pulse laufen gleich schnell, bei vielen Stationen mit weniger
+    Bildern je Sekunde.
+  - Menüs aufgeräumt: 62 Menüpunkte aus der Oberfläche von WSJT-X waren sichtbar und anklickbar, hinter ihnen
+    stand aber keine Funktion. Jetzt gibt es keinen Menüpunkt mehr, der nichts tut.
+      · Angeschlossen (8): Datei → Log-Verzeichnis öffnen, Cabrillo-Log exportieren, Ignorierliste löschen
+        (mit Rückfrage); Ansicht → Aktive Stationen (Reiter „Stationen“), Farbhervorhebungsschema
+        (Einstellungen → Farben); Hilfe → Online User Guide (Benutzerhandbuch von WSJT-X im Browser),
+        Versionshinweise (Über → Änderungen je Version), Copyright-Hinweis (Über → Rechtliches).
+      · Ausgeblendet (54), weil es die Funktion im Programm nicht gibt:
+        das ganze Menü „Speichern“ (Aufnahmen speichern, ALL.TXT, Ereignisprotokoll);
+        Datei → Öffnen, Nächste Datei, Restliche Dateien dekodieren, Cabrillo-Log zurücksetzen sowie das
+        Löschen von ALL.TXT, wsjtx.log, wsjtx_log.adi, WSPR-Hashtabelle, Q65-Anrufern und *.wav-Dateien;
+        Ansicht → Astronomische Daten, Nachrichtenmittelung, Echo-Grafik, Schnelle Grafik, Contest-Log, Fox-Log,
+        SWL-Modus, Nachrichten-Editor, QSY-Monitor, Nachrichten-Popups;
+        Dekodieren → AP für DX-Rufzeichen, AP-Informationen ausblenden, Fehldekodierungen reduzieren, Klicks im
+        Wasserfall deaktivieren, Vollduplex-Modus;
+        Modus → FreqCal; Werkzeuge → Frequenzkalibrierung, Kalibrierungsparameter, Phasengang, Entzerrung;
+        Hilfe → 13 Verweise auf Handbücher, Kurzanleitungen und Listen von WSJT-X.
+  - Protokoll: Die Startzeile nennt jetzt die Prozessnummer, und beim normalen Beenden steht „Ende: …
+    (normal beendet)“ im Protokoll. Fehlt diese Zeile nach einem Start, ist der Lauf abgebrochen. Bei einem
+    harten Absturz (z. B. in einer Bibliothek für Funkgerät oder Ton) wird festgehalten, in welcher
+    Funktion es passiert ist: Datei „DX-Expedition-Absturz.txt“ im Datenordner.
+  - Fehlerbericht: neue Abschnitte „Programmläufe laut Protokoll“ (die letzten Läufe mit Version, Art des
+    Endes und Zahl der unerwarteten Fehler) und „Harte Abstürze“; eine Absturz-Aufzeichnung liegt als
+    „Absturz.txt“ bei. Erfolgsmeldungen wie „Fehler={}“ oder „0 Fehler“ zählen nicht mehr zu den
+    auffälligen Zeilen.
+
+v1.3.164  (28.12.2026 21:34)
+  - Neu: Hilfe → Fehlerbericht erstellen. Wenn etwas nicht geht, legt das Programm alles, was man zum Finden des
+    Fehlers braucht, in eine ZIP-Datei auf den Desktop:
+      · Bericht.txt: die eigene Beschreibung, Programm-, Windows- und Python-Version, Bildschirme und Schrift,
+        offene Fenster, Station und Funkgerät, Tonkarten, Zustand und die auffälligen Zeilen aus dem
+        Protokoll seit dem letzten Start
+      · Einstellungen.json: alle Einstellungen
+      · Protokoll.txt: das Ende von DX-Expedition.log (höchstens 3 MB)
+      · Dateien.txt: die Programmdateien mit Größe und Git-Fingerabdruck – daran sieht man ein halbes Update
+      · Bilder der Programmfenster (abwählbar)
+    Nicht in den Bericht kommen Kennwörter und Schlüssel (QRZ, LoTW, eQSL, Cloudlog/Wavelog, OTP), der Name
+    des Windows-Kontos in Pfaden und das Logbuch. Die Datei wird nur angelegt, verschickt wird nichts. Nach
+    dem Erstellen zeigt ein Fenster, wo sie liegt und was in Bericht.txt steht.
+  - Hilfe → Über und README um den Fehlerbericht ergänzt.
 
 v1.3.163  (28.12.2026 17:22)
   - Neuer Wasserfall, BAND (Band-Spektrum vom Funkgerät): Die dekodierten Stationen stehen jetzt auch hier als

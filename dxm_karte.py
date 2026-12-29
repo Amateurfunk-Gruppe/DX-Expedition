@@ -143,7 +143,7 @@ def dxe_blase(p, x, y, s, karte, kat, band):
 
 def blase(p, x, y, s, karte, hover_rects=None, dxe=None):
     """Punkt und Schild einer Station zeichnen (Bildschirm-Koordinaten). Gibt das Schild-Rechteck zurück."""
-    kat = karte.kategorie(s)
+    kat = karte.kategorie_bild(s)
     band = BAND_FARBE.get(s["band"], "#9db4e6")
     if dxe is None:
         dxe = karte.ist_dxe(s)
@@ -486,6 +486,12 @@ class Ansicht(QGraphicsView):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
 
+    def paintEvent(self, e):
+        # mitmessen, wie lange ein Kartenbild dauert: danach richtet sich, wie oft die Funkwellen neu gezeichnet werden
+        t = time.perf_counter()
+        super().paintEvent(e)
+        self.karte.bild_gemessen((time.perf_counter() - t) * 1000.0)
+
     def min_zoom(self):
         """Weiter heraus nicht: die Welt füllt mindestens die ganze Fensterbreite – links und rechts erscheint
         keine zweite Weltkarte."""
@@ -725,7 +731,7 @@ class Karte(QWidget):
         m = app.E.m
         self.scene = QGraphicsScene(-W, 0, 3 * W, W)
         self.view = Ansicht(self)
-        self.speicher = K.Kachelspeicher(app.my_call)
+        self.speicher = K.Kachelspeicher(app.ham_call)
         self.speicher.geladen.connect(self._kachel_da)
         self.stationen = {}       # call -> dict
         self.items = {}
@@ -1265,6 +1271,29 @@ class Karte(QWidget):
             return False
         return bool(self.app.dx_expedition(s["call"]))
 
+    # ---------- Einordnung fürs Zeichnen ----------
+    def _fuers_bild(self, was, s, rechnen):
+        """Einordnung einer Station fürs Zeichnen, gut eine Sekunde lang gemerkt. Punkt, Schild und Funkwelle fragen
+        bei jedem Kartenbild danach, und jede Antwort vergleicht das Rufzeichen mit allen Listen (DX-Expeditionen,
+        Gesucht, Log). Ein neuer Empfang derselben Station gilt sofort: er legt einen neuen Eintrag an."""
+        merk = self.__dict__.setdefault("_bild_merk", {})
+        jetzt = time.monotonic()
+        e = merk.get((was, id(s)))
+        # nicht alle Stationen im selben Bild neu einordnen: jede hat ihre eigene Frist (1,0 … 1,5 s)
+        if e is not None and e[0] is s and jetzt - e[1] < 1.0 + ((id(s) >> 4) % 512) / 1024.0:
+            return e[2]
+        wert = rechnen(s)
+        if len(merk) > 6000:
+            merk.clear()
+        merk[(was, id(s))] = (s, jetzt, wert)
+        return wert
+
+    def kategorie_bild(self, s):
+        return self._fuers_bild("kat", s, self.kategorie)
+
+    def ist_dxe_bild(self, s):
+        return self._fuers_bild("dxe", s, self.ist_dxe)
+
     def kategorie(self, s):
         if s.get("empf"):
             return "empf"
@@ -1469,13 +1498,30 @@ class Karte(QWidget):
         return band_of(self.app.dial)
 
     # ---------- Funkwellen ----------
+    WELLEN_TAKT = 60                    # ms: gut 16 Bilder je Sekunde, solange ein Kartenbild schnell fertig ist
+    WELLEN_ANTEIL = 0.4                 # die bewegten Funkwellen dürfen höchstens diesen Anteil der Rechenzeit kosten
+
     def _wellen_umschalten(self, an):
         self.app.E.m["Funkwellen"] = an
         if an:
-            self.wellen_uhr.start(60)            # gut 16 Bilder je Sekunde
+            self.wellen_uhr.start(self.WELLEN_TAKT)
         else:
             self.wellen_uhr.stop()
         self.wellen.update()
+
+    def bild_gemessen(self, ms):
+        """Ein Kartenbild hat „ms“ gedauert. Mit vielen Stationen dauert es lange; liefe die Bewegung der Funkwellen
+        dann im festen Takt weiter, wäre das Programm nur noch mit der Karte beschäftigt und reagierte träge.
+        Deshalb dann seltener neu zeichnen. Die Pulse laufen nach der Uhr, also gleich schnell – nur mit weniger
+        Bildern."""
+        alt = getattr(self, "_bild_ms", None)
+        self._bild_ms = ms if alt is None else 0.6 * alt + 0.4 * ms
+        uhr = getattr(self, "wellen_uhr", None)
+        if uhr is not None and uhr.isActive():
+            takt = max(self.WELLEN_TAKT, int(self._bild_ms / self.WELLEN_ANTEIL))
+            # nur bei merklichem Unterschied umstellen (jedes Umstellen startet den Zeitgeber neu) – zurück auf den Grundtakt immer
+            if takt != uhr.interval() and (takt == self.WELLEN_TAKT or abs(takt - uhr.interval()) > max(5, uhr.interval() // 10)):
+                uhr.setInterval(takt)
 
     def _wellen_takt(self):
         if not self.isVisible():                 # Reiter nicht offen: nichts zeichnen, spart Rechenzeit

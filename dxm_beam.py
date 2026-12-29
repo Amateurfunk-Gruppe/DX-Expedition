@@ -619,8 +619,8 @@ class Azimut(QWidget):
         # Wichtiges zuerst beschriften (DX-Expedition, ruft mich, Gesuchtes, im Beam, CQ) – Schilder überlappen nicht
         def rang(t):
             q, s, drin = t
-            kat = k.kategorie(s)
-            return (0 if k.ist_dxe(s) else 1, 0 if kat in ("me", "call", "land") else 1, 0 if drin else 1, 0 if s.get("cq") else 1)
+            kat = k.kategorie_bild(s)
+            return (0 if k.ist_dxe_bild(s) else 1, 0 if kat in ("me", "call", "land") else 1, 0 if drin else 1, 0 if s.get("cq") else 1)
         punkte.sort(key=rang)
         for q, s, drin in reversed(punkte):                     # Punkte: Wichtiges zuletzt (obenauf)
             self._punkt(p, q, s, drin)
@@ -633,7 +633,7 @@ class Azimut(QWidget):
     def _punkt(self, p, q, s, drin):
         from dxm_karte import BAND_FARBE, KAT_FARBE
         k = self.reiter.karte
-        kat = "dxe" if k.ist_dxe(s) else k.kategorie(s)
+        kat = "dxe" if k.ist_dxe_bild(s) else k.kategorie_bild(s)
         r = 6 if kat in KAT_FARBE else (5 if s.get("cq") else 4)
         if drin:                                   # im Beam: goldener Ring
             p.setPen(QPen(QColor("#ffb000"), 2.0))
@@ -651,7 +651,7 @@ class Azimut(QWidget):
         """Rufzeichen neben dem Punkt – nur, wenn Platz ist (Zoomen zeigt mehr)."""
         from dxm_karte import KAT_FARBE
         k = self.reiter.karte
-        kat = "dxe" if k.ist_dxe(s) else k.kategorie(s)
+        kat = "dxe" if k.ist_dxe_bild(s) else k.kategorie_bild(s)
         fm = p.fontMetrics()
         text = s["call"]
         b, h = fm.horizontalAdvance(text) + 8, fm.height() + 2
@@ -1303,7 +1303,7 @@ class BeamFenster(QWidget):
     def __init__(self, reiter):
         super().__init__(reiter.app, Qt.Window)        # schließt mit dem Hauptfenster
         self.reiter = reiter
-        self.setWindowTitle("Beam – WSJT-X DX Expedition")
+        self.setWindowTitle("Beam – DX Expedition")
         ico = reiter.app.windowIcon()
         if not ico.isNull():
             self.setWindowIcon(ico)

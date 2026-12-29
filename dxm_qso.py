@@ -17,15 +17,40 @@ from PyQt5.QtCore import QTimer, Qt
 from PyQt5.QtWidgets import QDialog, QDialogButtonBox, QFormLayout, QLineEdit, QMainWindow, QMessageBox
 
 import dxm_cty
+from dxm_rufzeichen import ist_cb
 import dxm_kontest
 from widgets.displaytext import ZEIT
 
 PERIODE = 15.0
 def adif_mode(m):
-    """ADIF 3.1: FT4, Q65, FST4, FST4W sind Untermodi von MFSK (so loggt auch WSJT-X)."""
-    if m in ("FT4", "FT2", "Q65", "FST4", "FST4W"):
+    """ADIF 3.1: FT4, Q65, FST4, FST4W und JS8 sind Untermodi von MFSK (so loggt auch WSJT-X). LQ8 steht noch nicht
+    in der ADIF-Liste; lq8.org gibt dafür ebenfalls MFSK mit Submode LQ8 vor."""
+    if m in ("FT4", "FT2", "Q65", "FST4", "FST4W", "JS8", "LQ8"):
         return "MFSK", m
     return m, ""
+
+
+def lq_rapport(db):
+    """LQ8 überträgt Rapporte von -26 bis +05 dB."""
+    n = max(-26, min(5, int(db)))
+    return ("+%02d" % n) if n >= 0 else ("-%02d" % -n)
+
+
+def lq_aufloesen(msg, my):
+    """LQ8-Sammelnachricht einer DX-Station an bis zu zwei Anrufer („<A> R+05 <B> R-03 <DX>“ bzw. „<A> <B> <DX> 73“)
+    in den Teil für mich umschreiben: „MY DX R+05“ bzw. „MY DX 73“. Sonst die Nachricht unverändert."""
+    if not msg.startswith("<") or not my:
+        return msg
+    from widgets.displaytext import lq_sammel
+    t = lq_sammel(msg)
+    if not t:
+        return msg
+    absender, ziele = t
+    meins = {my, basis_call(my)}
+    for ziel, was in ziele:
+        if ziel in meins:
+            return "%s %s %s" % (my, absender, was)
+    return msg
 
 
 TX_DAUER = 79 * 1920 / 12000.0          # 12,64 s
@@ -906,6 +931,8 @@ class SendeSteuerung:
     def _nachricht(self, n):
         w = getattr(self, "tx%d" % n)
         t = w.currentText() if hasattr(w, "currentText") else w.text()
+        if getattr(self, "mode", "FT8") == "LQ8":
+            return " ".join(t.upper().split())        # LQ8 packt selbst; was nicht passt, zeigt die Tx-Zeile
         return freitext_kuerzen(t.strip().upper())   # Freitext > 13 Zeichen: an Wortgrenzen kürzen
 
     def _naechste(self, n):
@@ -920,6 +947,8 @@ class SendeSteuerung:
                 log("Auto-Seq: nächste Nachricht Tx%d (%s), DX %s" % (n, wer, self.dxCallEntry.text().strip()))
             except Exception:
                 pass
+        if getattr(self, "mode", "FT8") == "LQ8":
+            n = {2: 3, 5: 4}.get(n, n)          # LQ8 kennt vier Schritte: Anruf (1), R + Rapport (3), 73 (4), CQ (6)
         if n == 1 and getattr(self, "ntx", None) != 1:
             self._rufe = ("", 0)                # neuer Anlauf: Anrufe neu zählen
         if n != 6:
@@ -939,7 +968,7 @@ class SendeSteuerung:
         (Zustand als Qt-Eigenschaft am Feld – Python-Attribute gehen bei neu erzeugten Hüllen verloren.)"""
         import dxm_i18n
         t = " ".join(feld.text().upper().split())
-        zu_lang = bool(t) and not ist_standard(t) and len(t) > 13
+        zu_lang = bool(t) and not ist_standard(t) and len(t) > 13 and getattr(self, "mode", "FT8") not in ("LQ8", "JS8")
         war = bool(feld.property("dxmZuLang"))
         if zu_lang:
             if not war:
@@ -1191,6 +1220,8 @@ class SendeSteuerung:
 
     def _auto_umgeschaltet(self, an):
         self._benutzer()
+        if an and hasattr(self, "segment_hinweis"):
+            self.segment_hinweis(balken=True)   # z. B. JS8 auf der FT8-Frequenz: Hinweis, gesperrt wird nichts
         if an:
             self._rufe = ("", 0)                # Tx wieder an: Anrufe und CQ neu zählen
             self._cq_mal = 0
@@ -1202,6 +1233,8 @@ class SendeSteuerung:
     def tx_anhalten(self):
         """„Tx anhalten“: sofort aufhören, Tx aus (WSJT-X on_stopTxButton_clicked)."""
         self._benutzer()
+        if getattr(self, "_js8_schlange", None):
+            self.js8_abbrechen()                # mehrteilige JS8-Nachricht: der Rest geht nicht mehr hinaus
         self.autoButton.setChecked(False)
         self.tuneButton.setChecked(False)
         self._tx_neu = False
@@ -1250,6 +1283,8 @@ class SendeSteuerung:
         self._wd_anzeige()                      # Restzeit des Tx-Wächters (ändert nur, wenn sich etwas ändert)
         if self.tuneButton.isChecked():
             return
+        if getattr(self, "mode", "FT8") == "JS8":
+            return self._js8_takt()
         jetzt = dxm_zeit.jetzt()
         plen = float(getattr(self, "TRperiod", PERIODE) or PERIODE)
         per = int(jetzt // plen)
@@ -1439,6 +1474,8 @@ class SendeSteuerung:
         msg = weiter_msg or self._nachricht(self.ntx)
         if not msg:
             return
+        if self.ruf_gesperrt(msg):
+            return
         if self.ntx == 6 and getattr(self, "cqPause", None) is not None:
             self._cq_wart = int(self.cqPause.currentData() or 0)
         else:
@@ -1529,15 +1566,16 @@ class SendeSteuerung:
         Ohne Split 1500–2400 Hz (Oberwellen des NF-Tons fallen dann aus dem Sendefilter), mit Split
         (Fake It/Rig) 300–2700 Hz. Hound: nicht unter 1000 Hz. Bewertet werden die über etwa 45 s gemittelte
         Leistung aus dem Wasserfall und die Stationen, die in den letzten zwei Minuten dekodiert wurden."""
+        import dxm_modi
         lo, hi = (300, 2700) if self._split_xit_moeglich() else (1500, 2400)
         if self.hound_an():
             lo = max(lo, 1000)
-        breite = 50
+        breite = dxm_modi.bandbreite(getattr(self, "mode", "FT8"), getattr(self, "TRperiod", 15.0))
         jetzt = time.time()
-        belegt = []
+        belegt = []                             # (Frequenz, Breite) – auch mitgelesene Signale anderer Betriebsarten
         for d in getattr(self, "_archiv", [])[-400:]:
             if jetzt - d.get("ts", 0) / 1000.0 < 120 and abs(int(d.get("dial") or self.dial) - int(self.dial or 0)) < 1000:
-                belegt.append(int(d.get("df", 0)))
+                belegt.append((int(d.get("df", 0)), dxm_modi.bandbreite(d.get("mode") or "FT8", d.get("tempo") or 15.0)))
         kandidaten = list(range(lo, hi - breite + 1, 5))
         werte = {f: 0.0 for f in kandidaten}
         pl = getattr(getattr(self, "wide", None), "widePlot", None)
@@ -1553,7 +1591,7 @@ class SendeSteuerung:
                 m = (fs >= f - 15) & (fs <= f + breite + 15)          # eigenes Signal plus etwas Abstand
                 werte[f] += 10 * np.log10(float(lin[m].mean()) + 1e-12)
         for f in kandidaten:
-            werte[f] += 8.0 * sum(1 for df in belegt if df < f + breite + 25 and df + breite > f - 25)
+            werte[f] += 8.0 * sum(1 for df, b in belegt if df < f + breite + 25 and df + b > f - 25)
         if not kandidaten:
             return
         tx = self.TxFreqSpinBox.value()
@@ -1631,18 +1669,25 @@ class SendeSteuerung:
         if self._gesendet:
             t, _, dial, f = self._gesendet[-1]
             self._gesendet[-1] = (t, gesendet, dial, f)
-        zeile = "%s  Tx      %4d ~  %s" % (time.strftime(ZEIT, time.gmtime()), self.TxFreqSpinBox.value(), gesendet)
+        import dxm_modi
+        zeile = dxm_modi.tx_zeile(time.strftime(ZEIT, time.gmtime()), self.TxFreqSpinBox.value(), getattr(self, "mode", "FT8"),
+                                  gesendet)
         _, bg, fg = self.highlight({"Tx"})
         self.decodedTextBrowser2.insertText(zeile, bg, fg)
         self.tx_status_label.setText(" Tx: %s " % gesendet)
 
     def _rapport_gesendet(self, gesendet):
         """Wie WSJT-X (m_rptSent): der Rapport fürs Logbuch ist der, der tatsächlich gesendet wurde."""
-        if not self.qso:
+        if not self.qso or getattr(self, "mode", "FT8") == "JS8":
             return
         dx = basis_call(self.qso.get("call", ""))
         teil = gesendet.partition(";")[2] if ";" in gesendet else gesendet
         w = _woerter(teil)
+        if (getattr(self, "mode", "FT8") == "LQ8" and len(w) >= 4 and basis_call(w[0]) == dx and GRID4_RE.match(w[2])
+                and RPT_RE.match(w[3])):
+            self.qso["rst_sent"] = w[3]         # LQ8-Anruf „DX ICH FELD RAPPORT“
+            self.qso["rpt_raus"] = True
+            return
         kx = dxm_kontest.zerlegen(w[2:]) if len(w) >= 3 and basis_call(w[0]) == dx and self.kontest() else None
         if kx:
             # Contest: gesendeten Austausch merken (Locator bzw. RST + Nummer)
@@ -1726,13 +1771,20 @@ class SendeSteuerung:
         if getattr(self, "schutz", None) and not self.tuneButton.isChecked():
             self.schutz.tx_start()
         if not self.tuneButton.isChecked():
-            self._gesendet.append((dxm_zeit.jetzt(), gesendet, self.dial, self.TxFreqSpinBox.value()))
+            # JS8: PTT und Signal werden kurz vor dem Periodenanfang vorbereitet – es zählt die Periode des Tons
+            wann = max(dxm_zeit.jetzt(), getattr(self, "_js8_tx_ab", 0)) if getattr(self, "mode", "") == "JS8" else dxm_zeit.jetzt()
+            self._gesendet.append((wann, gesendet, self.dial, self.TxFreqSpinBox.value()))
             self._gesendet = self._gesendet[-2000:]
+            if getattr(self, "mode", "") == "LQ8" and " ".join(str(getattr(self, "_tx_msg", "")).split()) != gesendet:
+                # LQ8 packt nicht jede Nachricht so, wie sie im Feld steht (z. B. Rufzeichen mit Zusatz)
+                self.status("LQ8 sendet: „%s“ (im Feld stand „%s“)." % (gesendet, self._tx_msg), 20000)
         if self.tuneButton.isChecked():
             text = "Tx: TUNE"
         else:
+            import dxm_modi
             text = "Tx: " + gesendet
-            zeile = "%s  Tx      %4d ~  %s" % (time.strftime(ZEIT, time.gmtime()), self.TxFreqSpinBox.value(), gesendet)
+            zeile = dxm_modi.tx_zeile(time.strftime(ZEIT, time.gmtime()), self.TxFreqSpinBox.value(),
+                                      getattr(self, "mode", "FT8"), gesendet)
             _, bg, fg = self.highlight({"Tx"})
             self.decodedTextBrowser2.insertText(zeile, bg, fg)
         self.tx_status_label.setText(" %s " % text)
@@ -1748,6 +1800,8 @@ class SendeSteuerung:
         if self.tuneButton.isChecked():
             self.tuneButton.setChecked(False)
             return
+        if getattr(self, "mode", "FT8") == "JS8":
+            return self._js8_tx_ende(abgebrochen)
         if getattr(self, "_tx_neu", False):
             self._tx_neu = False
             self._tx_per = None                 # gleich mit der neuen Nachricht weiter
@@ -1756,6 +1810,7 @@ class SendeSteuerung:
             return
         w = _woerter(gesendet)
         letzte = w[-1] if w else ""
+        lq = getattr(self, "mode", "FT8") == "LQ8"
         if letzte == "RR73" and len(w) >= 2 and w[0] != "CQ":
             self._rr73_mal = getattr(self, "_rr73_mal", 0) + 1
         if letzte == "RRR" and len(w) >= 2 and w[0] != "CQ" and self.qso:
@@ -1764,20 +1819,22 @@ class SendeSteuerung:
         if w and w[0] == "CQ":
             self._cq_mal = getattr(self, "_cq_mal", 0) + 1
         # Anruf (Tx1): hintereinander gesendete Anrufe an dieselbe Station zählen
+        # (LQ8: der Anruf trägt Locator und Rapport – er zählt als Anruf, nicht als Rapport)
+        lq_anruf = lq and getattr(self, "_tx_ntx", None) == 1 and len(w) >= 4 and bool(RPT_RE.match(letzte))
         if (getattr(self, "_tx_ntx", None) == 1 and len(w) >= 2 and w[0] != "CQ" and letzte not in ("RR73", "RRR", "73")
-                and not RPT_RE.match(letzte) and not RRPT_RE.match(letzte)):
+                and ((not RPT_RE.match(letzte) and not RRPT_RE.match(letzte)) or lq_anruf)):
             dx = self.dxCallEntry.text().strip().upper()
             alt = getattr(self, "_rufe", ("", 0))
             self._rufe = (dx, alt[1] + 1 if alt[0] == dx else 1)
         # Rapport (Tx2) bzw. R+Rapport (Tx3) an die Gegenstation: gleiche Nachricht hintereinander zählen
         kontest_tx = bool(self.kontest()) and getattr(self, "_tx_ntx", None) in (2, 3) and letzte not in ("RR73", "RRR", "73")
         if (len(w) >= 3 and ";" not in gesendet and self.qso and (RPT_RE.match(letzte) or RRPT_RE.match(letzte) or kontest_tx)
-                and basis_call(w[0]) == basis_call(self.qso.get("call", ""))):
+                and not lq_anruf and basis_call(w[0]) == basis_call(self.qso.get("call", ""))):
             art = (self._tx_ntx if kontest_tx else 3) if (kontest_tx or RRPT_RE.match(letzte)) else 2
             self.qso["rpt_mal"] = self.qso.get("rpt_mal", 0) + 1 if self.qso.get("rpt_art") == art else 1
             self.qso["rpt_art"] = art
         # nach 73 bzw. RR73: loggen (AutoLog / PromptToLog) und Tx aus (73TxDisable)
-        gruss = getattr(self, "_tx_ntx", None) == 5 and self.gruss_an() and bool(w) and w[0] != "CQ"
+        gruss = getattr(self, "_tx_ntx", None) == 5 and self.gruss_an() and bool(w) and w[0] != "CQ" and not lq
         if (letzte in ("73", "RR73") and len(w) >= 2 and w[0] != "CQ") or gruss:
             if not self.qso and len(w) >= 2 and basis_call(w[0]) == basis_call(self.dxCallEntry.text()):
                 self._qso_beginnen()
@@ -1834,8 +1891,9 @@ class SendeSteuerung:
         roh = d["msg"]
         if roh.startswith("TU; "):
             roh = roh[4:]                       # FT Roundup „TU; A B R 579 MA“: das TU gilt dem vorigen QSO
+        lq = getattr(self, "mode", "FT8") == "LQ8"
         # Sammelnachricht „A RR73; DN9REH <DX> -06“ bzw. „DN9REH RR73; B <DX> -04“: den Teil für mich nehmen
-        msg_fuer_mich = sammel_aufloesen(roh, my)
+        msg_fuer_mich = lq_aufloesen(roh, my) if lq else sammel_aufloesen(roh, my)
         w = _woerter(msg_fuer_mich)
         if len(w) < 2 or w[0] not in (my, basis_call(my)):
             return
@@ -1845,6 +1903,8 @@ class SendeSteuerung:
         # wie WSJT-X über das Grundrufzeichen vergleichen: HC1MD/2 im DX-Feld passt zu <HC1MD/2> und HC1MD
         if dx and his != dx and basis_call(his) == basis_call(dx):
             his = dx
+        if lq:
+            return self._auto_seq_lq(d, w, his, dx, msg_fuer_mich, jagd)
         # Contest: Locator bzw. RST + Nummer statt Rapport (dxm_kontest)
         ka = self.kontest()
         kx = dxm_kontest.zerlegen(w[2:])
@@ -1962,6 +2022,70 @@ class SendeSteuerung:
             self.genStdMsgs()
             self._naechste(2)
 
+    def _auto_seq_lq(self, d, w, his, dx, msg_fuer_mich, jagd):
+        """LQ8: QSO in vier Schritten – CQ · Anruf mit Locator und Rapport · „R + Rapport“ (darin steckt schon das 73)
+        · 73. Wer anruft, sendet Tx1 und nach dem „R + Rapport“ der Gegenstation sein 73 (Tx4). Wer CQ gerufen hat,
+        antwortet mit „R + Rapport“ (Tx3); das 73 der Gegenstation beendet das QSO, es geht nichts mehr hinaus."""
+        rest = w[2] if len(w) > 2 else ""
+        rpt = w[3] if len(w) > 3 and RPT_RE.match(w[3]) else ""
+        anruf = bool(GRID4_RE.match(rest)) and bool(rpt)
+        # empfangenen Rapport und Locator immer merken (auch ohne Auto-Seq), fürs Logbuch
+        if his == dx and (anruf or RRPT_RE.match(rest)):
+            if self.qso is None or self.qso["call"] != his:
+                self._qso_beginnen()
+            if self.qso:
+                self.qso["rst_rcvd"] = rpt if anruf else rest[1:]
+                if anruf and not self.qso.get("grid"):
+                    self.qso["grid"] = rest
+        # sein 73: das QSO ist bestätigt – sofort ins Logbuch, auch ohne Auto-Seq
+        if his == dx and rest == "73" and self.E.m.get("Log73", True):
+            if self.qso is None or self.qso["call"] != his:
+                self._qso_beginnen()
+            if self.qso and his not in self._geloggt and (self.qso.get("rst_rcvd") or self.qso.get("rpt_raus")):
+                self.qso_loggen(frage=False)
+        if not self.cbAutoSeq.isChecked():
+            return
+        if self.ntx == 6 and time.time() - getattr(self, "_aufgegeben", {}).get(basis_call(his), 0) < 600:
+            return                              # gerade aufgegeben: 10 Min. nicht von selbst neu anfangen
+        if his != dx:
+            # jemand ruft mich an (Antwort auf mein CQ)
+            if self.ntx == 6 and anruf and self.autoButton.isChecked():
+                if dxm_cty.phantom_anrufer(self.cty, his, rest):
+                    try:
+                        from dxmonitor import log
+                        log("Anruf von %s nicht beantwortet: vermutlich Falschdekodierung (%s)" % (his, d["msg"]))
+                    except Exception:
+                        pass
+                    return
+                self._anrufer.append(dict(d, msg=msg_fuer_mich))
+                self._cq_sofort_umschalten()
+            elif self.ntx in (2, 3, 4, 5) and anruf and jagd is not None:
+                jagd.wartend(his, dict(d, msg=msg_fuer_mich))      # ruft mich, während ich im QSO bin
+            return
+        self._wd_start = time.time() if self.autoButton.isChecked() else self._wd_start
+        if self.qso is None or self.qso["call"] != his:
+            self._qso_beginnen()
+        if rest == "73":
+            loggen = bool(self.qso and his not in self._geloggt and self.qso.get("rst_rcvd"))
+            if not self._qso_vorbei():
+                self._qso_ende()                # vier Schritte: nach seinem 73 kommt von mir nichts mehr
+            if loggen:
+                self.qso_loggen(frage=self.cfg_bool("PromptToLog") and not self.cfg_bool("AutoLog"))
+        elif RRPT_RE.match(rest):
+            # er bestätigt meinen Anruf mit seinem Rapport: mein 73 (Tx4) beendet das QSO. Wiederholt er ihn, hat
+            # er mein 73 nicht gehört – es steht wieder an (hinaus geht es nur, solange Tx eingeschaltet ist).
+            self.qso["rst_rcvd"] = rest[1:]
+            self._naechste(4)
+        elif anruf and self.ntx in (1, 2, 3, 6):
+            if self.ntx == 6:
+                self.qso["cq"] = True           # er ruft mich, während mein CQ ansteht (siehe _qso_ende)
+            self.qso["rst_rcvd"] = rpt
+            # mein Rapport ist das SNR, mit dem ich ihn gerade höre; einmal gesendet, bleibt er gleich
+            if not self.qso.get("rpt_raus"):
+                self.rapport_setzen(d["snr"])
+                self.genStdMsgs(schritt=False)
+            self._naechste(3)
+
     def _cq_sofort_umschalten(self):
         """Anruf auf mein CQ, aber die Dekodierung kam erst, als mein nächstes CQ schon lief:
         CQ abbrechen und in DERSELBEN Periode antworten (wie WSJT-X) – sonst 15 s Lücke,
@@ -2016,6 +2140,10 @@ class SendeSteuerung:
         elif RPT_RE.match(rest):
             self.qso["rst_rcvd"] = rest
             self._naechste(3)
+        elif getattr(self, "mode", "FT8") == "LQ8":
+            if self.qso and len(w) > 3 and RPT_RE.match(w[3]):
+                self.qso["rst_rcvd"] = w[3]
+            self._naechste(3)                   # LQ8: auf den Anruf folgt gleich „R + Rapport“
         else:
             self._naechste(2)
 
@@ -2094,7 +2222,11 @@ class SendeSteuerung:
             sek = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3))
             seine_gerade = int(sek // float(getattr(self, "TRperiod", PERIODE) or PERIODE)) % 2 == 0
             self.txFirstCheckBox.setChecked(False if self.hound_an() else not seine_gerade)
-        w = _woerter(sammel_aufloesen(msg[4:] if msg.startswith("TU; ") else msg, self.my_call))
+        lq = getattr(self, "mode", "FT8") == "LQ8"
+        if lq:
+            w = _woerter(lq_aufloesen(msg, self.my_call))
+        else:
+            w = _woerter(sammel_aufloesen(msg[4:] if msg.startswith("TU; ") else msg, self.my_call))
         n = 1
         war_cq = getattr(self, "ntx", 6) == 6    # bis eben stand CQ an (ich habe ihn nicht angerufen)
         ka = self.kontest()
@@ -2112,7 +2244,7 @@ class SendeSteuerung:
             elif r in ("RRR", "RR73"):
                 n = 5
             elif GRID4_RE.match(r):
-                n = 2
+                n = 3 if lq else 2              # LQ8: sein Anruf trägt schon den Rapport – „R + Rapport“ zurück
         self.qso = None
         self._qso_beginnen()
         self._rufe = ("", 0)
@@ -2122,6 +2254,8 @@ class SendeSteuerung:
             self.qso["cq"] = True
         if kx:
             self._kontest_merken(ka, kx)
+        elif lq and n == 3 and len(w) >= 4 and GRID4_RE.match(w[2]):
+            self.qso["rst_rcvd"] = w[3] if RPT_RE.match(w[3]) else ""
         elif n >= 3 and len(w) >= 3:
             self.qso["rst_rcvd"] = w[2].lstrip("R") if w[2] not in ("RRR", "RR73") else ""
         self._naechste(n)
@@ -2145,9 +2279,11 @@ class SendeSteuerung:
                "RST_SENT": q.get("rst_sent") or self.report(), "RST_RCVD": q.get("rst_rcvd", ""),
                "QSO_DATE": on.strftime("%Y%m%d"), "TIME_ON": on.strftime("%H%M%S"),
                "QSO_DATE_OFF": jetzt.strftime("%Y%m%d"), "TIME_OFF": jetzt.strftime("%H%M%S"),
-               "BAND": band_of(int(dial)).lower(), "FREQ": "%.6f" % f_mhz,
+               "BAND": "11m" if ist_cb(dial) else band_of(int(dial)).lower(), "FREQ": "%.6f" % f_mhz,
                "STATION_CALLSIGN": self.my_call, "MY_GRIDSQUARE": self.my_grid,
                "TX_PWR": self.cfg("TxPower", ""), "COMMENT": "", "NAME": ""}
+        if rec["SUBMODE"] == "LQ8":
+            rec["COMMENT"] = "LQ8 digital mode - https://lq8.org"       # Kommentar laut lq8.org (Abschnitt ADIF)
         ka = q.get("kontest", self.kontest()) if q.get("call") == call else self.kontest()
         nummer_x = None
         if ka:
@@ -2248,7 +2384,7 @@ class SendeSteuerung:
             f_mhz = dial / 1e6
         rec.update({"QSO_DATE": time.strftime("%Y%m%d", anfang), "TIME_ON": time.strftime("%H%M%S", anfang),
                     "QSO_DATE_OFF": time.strftime("%Y%m%d", ende), "TIME_OFF": time.strftime("%H%M%S", ende),
-                    "BAND": band_of(int(dial)).lower(), "FREQ": "%.6f" % f_mhz,
+                    "BAND": "11m" if ist_cb(dial) else band_of(int(dial)).lower(), "FREQ": "%.6f" % f_mhz,
                     "STATION_CALLSIGN": my, "MY_GRIDSQUARE": self.my_grid, "TX_PWR": self.cfg("TxPower", ""),
                     "NAME": "", "COMMENT": ""})
         if not rec["GRIDSQUARE"] and self.dxCallEntry.text().strip().upper() == call:
@@ -2292,7 +2428,7 @@ class SendeSteuerung:
             jetzt = time.gmtime()
             rec = {"CALL": (call or "").upper(), "GRIDSQUARE": "", "MODE": adif_mode(getattr(self, "mode", "FT8"))[0], "SUBMODE": adif_mode(getattr(self, "mode", "FT8"))[1], "RST_SENT": "", "RST_RCVD": "",
                    "QSO_DATE": time.strftime("%Y%m%d", jetzt), "TIME_ON": time.strftime("%H%M%S", jetzt),
-                   "TIME_OFF": time.strftime("%H%M%S", jetzt), "BAND": band_of(int(self.dial)).lower(),
+                   "TIME_OFF": time.strftime("%H%M%S", jetzt), "BAND": "11m" if self.cb_bereich else band_of(int(self.dial)).lower(),
                    "FREQ": "%.6f" % ((self.dial + self.TxFreqSpinBox.value()) / 1e6),
                    "STATION_CALLSIGN": self.my_call, "MY_GRIDSQUARE": self.my_grid,
                    "TX_PWR": self.cfg("TxPower", ""), "NAME": "", "COMMENT": ""}

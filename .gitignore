@@ -11,8 +11,9 @@
 !/*.ico
 !/flags.zip
 !/Installieren.bat
+!/Start pruefen.bat
 !/Desktop-Verknuepfung.bat
-!/WSJT-X DX Expedition starten.bat
+!/DX Expedition starten.bat
 !/decoder/
 !/flags/
 !/i18n/
@@ -23,6 +24,8 @@
 
 # alte Dateien aus der Zeit vor der DX Expedition
 /DX-Monitor*
+# Startdateien mit dem frueheren Namen
+/WSJT-X DX Expedition*
 # nie hochladen
 __pycache__/
 *.pyc

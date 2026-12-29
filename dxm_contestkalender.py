@@ -10,7 +10,7 @@
 - Laufende Conteste grün, FT8/FT4 blau; Doppelklick öffnet die Regeln.
 - WW Digi, ARRL Digi und FT/RTTY Roundup: Contest-Modus mit einem Klick (siehe dxm_kontest).
 
-Gespeichert wird in %LOCALAPPDATA%\\WSJT-X DX Expedition\\Contest-Kalender.json (Quellen) und im Ordner
+Gespeichert wird in %LOCALAPPDATA%\\DX Expedition\\Contest-Kalender.json (Quellen) und im Ordner
 „Contest-Kalender“ daneben (je Quelle der zuletzt geladene ICS-Text)."""
 import calendar
 import datetime
@@ -18,6 +18,7 @@ import hashlib
 import html
 import json
 import os
+import dxm_ordner
 import re
 import threading
 import time
@@ -41,11 +42,11 @@ def _t(text):
 def _wtag(i):
     return (["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] if dxm_i18n.aktiv() else WTAG_KURZ)[i]
 
-ORDNER = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "WSJT-X DX Expedition")
+ORDNER = dxm_ordner.daten_ordner()
 DATEI = os.path.join(ORDNER, "Contest-Kalender.json")
 ICS_ORDNER = os.path.join(ORDNER, "Contest-Kalender")
 ABSTAND = 12 * 3600                 # ICS-Adressen höchstens alle 12 Stunden neu holen
-UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) WSJT-X-DX-Expedition/1.3"
+UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) DX-Expedition/1.3"
 
 VORSCHLAEGE = [
     ("WA7BNM Contest Calendar (Google-Kalender, laufender und nächster Monat)", "WA7BNM",

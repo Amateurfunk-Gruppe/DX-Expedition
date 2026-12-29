@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""WSJT-X DX Expedition – eigenständiger Nachbau von WSJT-X (FT8-Empfang, PSK Reporter, Länder, Fahnen, Karte).
+"""DX Expedition – eigenständiges Programm auf der Grundlage von WSJT-X (FT8-Empfang, PSK Reporter, Länder, Fahnen, Karte).
 
 Oberfläche: die Original-Baupläne aus dem WSJT-X-Quelltext (mainwindow.ui, Configuration.ui, widegraph.ui)
 mit der deutschen Übersetzung aus WS 3.2.1. Decoder: FT8-Decoder aus dem WSJT-X-Quelltext (decoder/dxm_ft8.exe).
@@ -7,6 +7,7 @@ mit der deutschen Übersetzung aus WS 3.2.1. Decoder: FT8-Decoder aus dem WSJT-X
 import json
 import math
 import os
+import dxm_ordner
 import re
 import sys
 import time
@@ -28,10 +29,11 @@ from PyQt5.QtWidgets import (QAction, QActionGroup, QApplication, QLabel, QMainW
 import dxm_cty
 import dxm_kontest
 import dxm_log
+from dxm_rufzeichen import RufzeichenSteuerung
 from widgets.displaytext import ZEIT     # Uhrzeit vorne in den Zeilen (hh:mm:ss)
 
 from version import VERSION, STAND   # fortlaufende Versionsnummer (version.py)
-APPDATA = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "WSJT-X DX Expedition")
+APPDATA = dxm_ordner.daten_ordner()
 CFG_DATEI = os.path.join(APPDATA, "DX-Expedition.json")
 LOG_DATEI = os.path.join(APPDATA, "DX-Expedition.log")
 
@@ -186,9 +188,13 @@ class Melder(QObject):
 # Hauptfenster
 # ---------------------------------------------------------------------------
 from dxm_qso import SendeSteuerung
+from dxm_js8chat import Js8Steuerung
+import dxm_modi
 
 
-class MainWindow(QMainWindow, SendeSteuerung):
+class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, RufzeichenSteuerung):
+    fehlerHinweis = pyqtSignal()             # ein unerwarteter Fehler steht im Protokoll (auch aus einem Hintergrund-Ablauf)
+
     def __init__(self):
         super().__init__()
         uic.loadUi(os.path.join(HIER, "ui", "mainwindow.ui"), self)
@@ -300,10 +306,6 @@ class MainWindow(QMainWindow, SendeSteuerung):
             return int(float(self.E.c.get(k, d)))
         except (TypeError, ValueError):
             return d
-
-    @property
-    def my_call(self):
-        return (self.cfg("MyCall") or "").upper().strip()
 
     @property
     def my_grid(self):
@@ -428,8 +430,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
 
     # ---------- Oberfläche ----------
     def _oberflaeche(self):
-        self.setWindowTitle("WSJT-X DX Expedition  v%s   by DN9REH   (%s)" % (VERSION, STAND))
-        log("Start: WSJT-X DX Expedition v%s (%s)" % (VERSION, STAND))
+        self.setWindowTitle("DX Expedition  v%s   by DN9REH   (%s)" % (VERSION, STAND))
+        log("Start: DX Expedition v%s (%s) · Prozess %d" % (VERSION, STAND, os.getpid()))
         ico = os.path.join(HIER, "dxmonitor.ico")
         if os.path.isfile(ico):
             self.setWindowIcon(QIcon(ico))
@@ -481,6 +483,9 @@ class MainWindow(QMainWindow, SendeSteuerung):
         from dxm_logbuch import Logbuch
         self.logbuch = Logbuch(self)
         self.mainTabs.addTab(self.logbuch, "Logbuch")
+        from dxm_statistik import Statistik        # was gehört und was gearbeitet wurde
+        self.statistik = Statistik(self, os.path.join(APPDATA, "Gehoert"), log)
+        self.mainTabs.addTab(self.statistik, "Statistik")
         from dxm_qrzlogbuch import QrzReiter       # öffentliches QRZ.com-Logbuch eines Rufzeichens
         self.qrzlog = QrzReiter(self)
         self.mainTabs.addTab(self.qrzlog, "QRZ")
@@ -529,6 +534,12 @@ class MainWindow(QMainWindow, SendeSteuerung):
         sb.addWidget(self.ndecodes_label)
         self.last_tx_label = lab(150)
         sb.addWidget(self.last_tx_label)
+        # Mitlesen: wie viele Stationen je Betriebsart in den letzten zwei Minuten auf diesem Band zu hören waren
+        self.modi_label = lab(0)
+        self.modi_label.setToolTip("Stationen je Betriebsart in den letzten zwei Minuten auf diesem Band.\n"
+                                   "Welche Betriebsarten mitgelesen werden: Menü Modus.")
+        self.modi_label.hide()
+        sb.addWidget(self.modi_label)
         # Uhrzeit-Kontrolle: mittlere DT der letzten 2 Minuten (fehlt in WSJT-X)
         self.dt_label = lab(170)
         self.dt_label.setToolTip("Mittlere Zeitabweichung (DT) der sicher dekodierten Stationen der letzten 2 Minuten.\n"
@@ -635,9 +646,9 @@ class MainWindow(QMainWindow, SendeSteuerung):
             if o is not None:
                 o.setVisible(False)
         self.lh_decodes_title_label.setText(self.tr("Band Activity"))
-        self.lh_decodes_headings_label.setText("  UTC     dB   DT Freq    " + self.tr("Message"))
+        self.lh_decodes_headings_label.setText("  UTC     dB   DT Freq Mod " + self.tr("Message"))
         self.rh_decodes_title_label.setText(self.tr("Rx Frequency"))
-        self.rh_decodes_headings_label.setText("  UTC     dB   DT Freq    " + self.tr("Message"))
+        self.rh_decodes_headings_label.setText("  UTC     dB   DT Freq Mod " + self.tr("Message"))
         self.mode_label.setText("FT8")
         self.mode_label.setStyleSheet("QLabel{color: #000000; background-color: #ff6699}")
         self.actionFT8.setChecked(True)
@@ -659,11 +670,18 @@ class MainWindow(QMainWindow, SendeSteuerung):
         # FT2-Knopf wie WS 3.2.1
         self.ft2Button = QPushButton("FT2", self.ft4Button.parentWidget())
         self.ft2Button.setToolTip("Betriebsart FT2 (3,75 s) – Decoder aus WS / WSJT-X Improved 3.1")
+        # LQ8 und JS8: eigene Decoder und Sender (decoder/dxm_lq.exe, decoder/dxm_js8.exe)
+        self.lq8Button = QPushButton("LQ8", self.ft4Button.parentWidget())
+        self.lq8Button.setToolTip("Betriebsart LQ8 (15 s, QSO in vier Schritten) – lq8.org")
+        self.js8Button = QPushButton("JS8", self.ft4Button.parentWidget())
+        self.js8Button.setToolTip("Betriebsart JS8 (freier Text wie in JS8Call)")
         from PyQt5.QtWidgets import QLayout
         for pl in self.findChildren(QLayout):
             i = pl.indexOf(self.ft4Button)
             if i >= 0 and hasattr(pl, "insertWidget"):
                 pl.insertWidget(i + 1, self.ft2Button)
+                pl.insertWidget(i + 2, self.lq8Button)
+                pl.insertWidget(i + 3, self.js8Button)
                 break
         self.ft8Button.setStyleSheet("QPushButton {background-color: #00ff00; color: #000000; border: 1px solid #32414B; border-radius: 5px; padding: 3px; outline: none;}")
         # Farben der Knöpfe wie in WS 3.2.1
@@ -771,6 +789,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.eckUhr.setFont(QFont("Consolas", 11, QFont.Bold))
         self._eck_dunkel = None                  # Farben passend zu Hell/Dunkel, Hintergrund wie die Leiste
         self.eckUhr.setToolTip("Deutsche Zeit (MEZ/MESZ) und UTC")
+        el.addWidget(self.ruf_feld_bauen())       # eigenes Rufzeichen: Amateurfunk oder CB, je nach Frequenz
+        el.addSpacing(10)
         el.addWidget(self.eckUhr)
         el.addSpacing(10)
         el.addWidget(self.knopfStil)
@@ -792,6 +812,15 @@ class MainWindow(QMainWindow, SendeSteuerung):
         a.toggled.connect(lambda an: (self.E.m.__setitem__("UpdateBeimStart", an), self.E.speichern()))
         self.menuHelp.insertAction(self.actionAbout, a)
         self.menuHelp.insertSeparator(self.actionAbout)
+        # Fehlerbericht: alles zum Finden eines Fehlers in einer ZIP-Datei (ohne Kennwörter und Schlüssel)
+        self.actionFehlerbericht = QAction("Fehlerbericht erstellen …", self)
+        self.actionFehlerbericht.triggered.connect(self.fehlerbericht)
+        self.menuHelp.insertAction(self.actionAbout, self.actionFehlerbericht)
+        self.menuHelp.insertSeparator(self.actionAbout)
+        # Menüpunkte aus der Oberflächen-Datei, hinter denen nichts stand: anschließen oder ausblenden
+        import dxm_menue
+        dxm_menue.einrichten(self)
+        self.fehlerHinweis.connect(self._fehler_hinweis)
         self.monitorButton.setCheckable(True)
         self.monitorButton.clicked.connect(self.on_monitor)
         self.stopButton.clicked.connect(self.on_stop)
@@ -815,6 +844,10 @@ class MainWindow(QMainWindow, SendeSteuerung):
         for n, band in list(BAND_BTN.items()) + list(VHF_KNOPF.items()):
             getattr(self, n).clicked.connect(lambda _=False, b=band: self.setze_dial(self._band_frequenz(b)))
         import dxm_frequenzen
+        if self.E.m.get("Arbeitsfrequenzen") and not self.E.m.get("FreqLQ8JS8"):
+            # eigene Liste aus einer früheren Version: die Frequenzen für LQ8 und JS8 einmal nachtragen
+            self.E.m["Arbeitsfrequenzen"] = dxm_frequenzen.ergaenzen(self.E.m["Arbeitsfrequenzen"], ("LQ8", "JS8"))
+        self.E.m["FreqLQ8JS8"] = True
         dxm_frequenzen.setzen(self.E.m.get("Arbeitsfrequenzen"), self.cfg("Region", "ALL"))
         self._bandliste_fuellen()
         self.bandComboBox.activated.connect(self._bandliste_gewaehlt)
@@ -836,7 +869,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
 
     def _qrz_starten(self):
         import dxm_qrz
-        self.qrz = dxm_qrz.QrzLogbuch(self.E, self.my_call, log)
+        self.qrz = dxm_qrz.QrzLogbuch(self.E, self.ham_call, log)
         self.qrz.beobachten(self.log_pfad)
         self.qrz.meldung.connect(lambda t: self.status(t, 10000))
         # neue QSOs sofort für "schon gearbeitet" berücksichtigen
@@ -933,15 +966,18 @@ class MainWindow(QMainWindow, SendeSteuerung):
         if b != getattr(self, "_band_vorher", b) and (self.E.m.get("BandWechselLoeschen", True) or self.cfg_bool("erase_BandActivity")):
             self._band_gewechselt(b)
         self._band_vorher = b
+        self.ruf_pruefen()                          # Grenze Amateurfunk/CB-Funk überschritten: anderes Rufzeichen
         if self.wide:
             self.wide.info(self.dial)
         if getattr(self, "wfNeu", None) is not None:
             self.wfNeu.info(self.dial)
+        if getattr(self, "mitlesenAktionen", None) is not None:
+            self._modus_etikett()                   # Hinweis „… auf FT8-Frequenz“ kommt und geht mit der Frequenz
 
     # ---------- Betriebsarten (FT8, FT4, MSK144, Q65, JT65, JT9, JT4, FST4, FST4W, WSPR) ----------
-    MODUS_FARBE = {"FT8": "#ff6699", "FT4": "#ff0099", "FT2": "#ffb000", "MSK144": "#ff6666", "Q65": "#99ff33", "JT65": "#66ff66",
-                   "JT9": "#6699ff", "JT4": "#cc99ff", "FST4": "#99ff66", "FST4W": "#6699ff", "WSPR": "#ff66ff"}
-    MODUS_KNOPF = {"FT8": "ft8Button", "FT4": "ft4Button", "FT2": "ft2Button", "MSK144": "msk144Button", "Q65": "q65Button", "JT65": "jt65Button"}
+    MODUS_FARBE = dict(dxm_modi.FARBE)
+    MODUS_KNOPF = {"FT8": "ft8Button", "FT4": "ft4Button", "FT2": "ft2Button", "LQ8": "lq8Button", "JS8": "js8Button",
+                   "MSK144": "msk144Button", "Q65": "q65Button", "JT65": "jt65Button"}
 
     def _rr73_umschalten(self):
         """Doppelklick auf Tx4 (Knopf oder Auswahlpunkt) wechselt zwischen RRR und RR73 – wie WSJT-X."""
@@ -951,8 +987,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.status("Tx4 sendet jetzt %s" % ("RR73" if self.E.m["TxRR73"] else "RRR"), 4000)
 
     def _modi_einrichten(self):
-        import dxm_modi
         from PyQt5.QtWidgets import QComboBox
+        self._js8_einrichten()
         # Periode und Untermodus als Auswahllisten an der Stelle der WSJT-X-Felder
         self.cbTR = QComboBox()
         self.cbTR.setToolTip("Periode (T/R) in Sekunden")
@@ -979,6 +1015,17 @@ class MainWindow(QMainWindow, SendeSteuerung):
                     liste = wdg.actions()
                     i = liste.index(self.actionFT4)
                     wdg.insertAction(liste[i + 1] if i + 1 < len(liste) else None, self.actionFT2)
+        for name, nach in (("LQ8", "FT8"), ("JS8", "LQ8")):     # LQ8 und JS8 hinter FT8
+            if getattr(self, "action" + name, None) is None:
+                a = QAction(name, self)
+                setattr(self, "action" + name, a)
+                vor = getattr(self, "action" + nach)
+                for wdg in vor.associatedWidgets():
+                    if isinstance(wdg, QMenu):
+                        liste = wdg.actions()
+                        i = liste.index(vor)
+                        wdg.insertAction(liste[i + 1] if i + 1 < len(liste) else None, a)
+        self._mitlesen_menue()
         grp = QActionGroup(self)
         for m in dxm_modi.REIHENFOLGE:
             a = getattr(self, "action" + m, None)
@@ -993,16 +1040,139 @@ class MainWindow(QMainWindow, SendeSteuerung):
                 b.setEnabled(True)
                 b.setToolTip("Betriebsart %s" % m)
                 b.clicked.connect(lambda _=False, m=m: self.modus_setzen(m))
+        self.lq8Button.setToolTip("Betriebsart LQ8 (15 s, QSO in vier Schritten) – lq8.org")
+        self.js8Button.setToolTip("Betriebsart JS8 (freier Text wie in JS8Call)")
         if getattr(self, "actionEcho", None) is not None:
             self.actionEcho.setEnabled(False)
         self.modus_setzen(self.E.m.get("Mode") or "FT8", start=True)
 
-    def modus_setzen(self, mode, start=False):
-        import dxm_modi
+    def mitlesen(self):
+        """Betriebsarten, die zusätzlich zur gewählten dekodiert werden (Menü Modus → „… mitlesen“)."""
+        roh = self.E.m.get("Mitlesen")
+        if not isinstance(roh, list):
+            roh = list(dxm_modi.GLEICHER_TAKT)
+        return [m for m in dxm_modi.GLEICHER_TAKT if m in roh]
+
+    def _mitlesen_menue(self):
+        """Menü Modus: je ein Haken „FT8 mitlesen“, „LQ8 mitlesen“, „JS8 mitlesen“."""
+        menue = next((w for w in self.actionFT8.associatedWidgets() if isinstance(w, QMenu)), None)
+        self.mitlesenAktionen = {}
+        if menue is None:
+            return
+        menue.addSeparator()
+        menue.setToolTipsVisible(True)
+        an = self.mitlesen()
+        for m in dxm_modi.GLEICHER_TAKT:
+            a = QAction("%s mitlesen" % m, self, checkable=True)
+            a.setChecked(m in an)
+            a.setToolTip("%s zusätzlich dekodieren, während du in einer anderen der drei Betriebsarten arbeitest\n"
+                         "(FT8, LQ8 und JS8 laufen im selben Takt). Die Zeilen stehen mit ihrer Betriebsart in der\n"
+                         "Bandaktivität; ein Doppelklick wechselt dorthin. Die Betriebsart, in der du gerade arbeitest,\n"
+                         "wird immer dekodiert." % m)
+            a.toggled.connect(lambda ein, m=m: self.mitlesen_umschalten(m, ein))
+            menue.addAction(a)
+            self.mitlesenAktionen[m] = a
+
+    def mitlesen_umschalten(self, mode, ein):
+        liste = [m for m in self.mitlesen() if m != mode] + ([mode] if ein else [])
+        self.E.m["Mitlesen"] = [m for m in dxm_modi.GLEICHER_TAKT if m in liste]
+        self.E.speichern()
+        self.empfang_einstellen()
+        self._modi_zaehler()
+        if not dxm_modi.decoder_vorhanden(mode) and ein:
+            self.status("%s mitlesen: der Decoder fehlt im Ordner „decoder“." % mode, 12000)
+        elif mode == getattr(self, "mode", "FT8"):
+            self.status("%s ist die gewählte Betriebsart – sie wird immer dekodiert." % mode, 8000)
+        elif getattr(self, "mode", "FT8") not in dxm_modi.GLEICHER_TAKT:
+            self.status("Mitgelesen wird, solange du in FT8, LQ8 oder JS8 arbeitest.", 8000)
+        elif ein:
+            self.status("%s wird mitgelesen." % mode, 8000)
+        else:
+            self.status("%s wird nicht mehr mitgelesen." % mode, 8000)
+
+    def fremdes_segment(self):
+        """Steht das Funkgerät auf einer Arbeitsfrequenz, die für eine andere Betriebsart eingetragen ist, aber nicht
+        für die gewählte? Dann deren Name (z. B. „FT8“, wenn nach einem Doppelklick in JS8 gewechselt wurde und die
+        Frequenz blieb), sonst ''."""
+        try:
+            import dxm_frequenzen
+            nah = [e["mode"] for e in dxm_frequenzen.aktiv() if abs(int(e["f"]) - int(self.dial)) <= 500]
+        except Exception:
+            return ""
+        if not nah or self.mode in nah or "ALL" in nah:
+            return ""
+        for m in dxm_modi.REIHENFOLGE:              # teilen sich mehrere die Frequenz: die üblichere nennen
+            if m in nah:
+                return m
+        return nah[0]
+
+    def _modus_etikett(self):
+        """Statuszeile: die Betriebsart in ihrer Farbe. Gelb mit Hinweis, wenn das Funkgerät auf einer Frequenz steht,
+        die für eine andere Betriebsart eingetragen ist (z. B. JS8 auf der FT8-Frequenz)."""
+        mode = getattr(self, "mode", "FT8")
+        fremd = self.fremdes_segment() if hasattr(self, "dial") else ""
+        if fremd:
+            self.mode_label.setText(" %s auf %s-Frequenz " % (mode, fremd))
+            self.mode_label.setStyleSheet("QLabel{color: #000000; background-color: #facc15}")
+            self.mode_label.setToolTip("Du arbeitest in %s, das Funkgerät steht aber auf einer Frequenz, die für %s eingetragen ist.\n"
+                                       "Mitlesen und Antworten gehen so – zum Rufen besser auf die %s-Frequenz wechseln (Bandliste)."
+                                       % (mode, fremd, mode))
+        else:
+            self.mode_label.setText(mode)
+            self.mode_label.setStyleSheet("QLabel{color: #000000; background-color: %s}" % self.MODUS_FARBE.get(mode, "#ff6699"))
+            self.mode_label.setToolTip("")
+
+    def segment_hinweis(self, balken=False):
+        """Hinweis, wenn in einer Betriebsart auf der Frequenz einer anderen gearbeitet wird. Gesperrt wird nichts."""
+        fremd = self.fremdes_segment()
+        if not fremd:
+            return ""
+        import dxm_i18n
+        eigen = dxm_modi.frequenz(self.mode, band_of(self.dial))
+        if eigen:
+            text = ("%s auf der %s-Frequenz %.3f MHz – %s arbeitet üblicherweise auf %.3f MHz (Bandliste)"
+                    % (self.mode, fremd, self.dial / 1e6, self.mode, eigen / 1e6))
+        else:
+            text = "%s auf der %s-Frequenz %.3f MHz" % (self.mode, fremd, self.dial / 1e6)
+        self.status("Hinweis: %s." % dxm_i18n.tr(text), 20000)
+        marke = (self.mode, int(self.dial))
+        if balken and getattr(self, "_segment_gemeldet", None) != marke:
+            self._segment_gemeldet = marke
+            self._balken("\u26a0 " + dxm_i18n.tr(text), "#b45309")
+        return text
+
+    def _modus_wechsel_ruhe(self):
+        """Wechsel der Betriebsart: laufende Aussendung beenden, Tx aus, QSO-Ablauf und Hound zurücksetzen –
+        nichts aus der alten Betriebsart darf in der neuen weiterlaufen."""
+        if not hasattr(self, "sender"):
+            return
+        self.js8_abbrechen(still=True)
+        if self.sender.laeuft() and not self.tuneButton.isChecked():
+            self._tx_neu = False
+            self.sender.anhalten()
+        self.autoButton.setChecked(False)
+        if getattr(self, "hound_an", lambda: False)():
+            self.houndButton.setChecked(False)
+        self.qso = None
+        self._anrufer = []
+        self._rufe = ("", 0)
+        self._rr73_mal = 0
+        self._cq_mal = 0
+        self._cq_wart = 0
+        self._tx_per = None
+        self._naechste(6)
+
+    def modus_setzen(self, mode, start=False, halten=False, periode=None):
+        """Betriebsart wählen. halten: Frequenz und Fenster bleiben (Doppelklick auf eine mitgelesene Zeile);
+        periode: Periodenlänge, falls die Betriebsart mehrere kennt (JS8: Geschwindigkeit der gewählten Station)."""
         if mode not in dxm_modi.MODI:
             mode = "FT8"
         alt = getattr(self, "mode", "FT8")
         info = dxm_modi.info(mode)
+        if mode != alt and not start:
+            self._modus_wechsel_ruhe()
+        if periode and float(periode) in [float(x) for x in info["perioden"]]:
+            self.E.m["TR_" + mode] = str(periode)
         self.mode = mode
         self.E.m["Mode"] = mode
         if mode != alt and hasattr(self, "bandComboBox"):
@@ -1025,7 +1195,11 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.cbTR.blockSignals(True)
         self.cbTR.clear()
         for p in info["perioden"]:
-            self.cbTR.addItem("T/R %g s" % p, p)
+            if mode == "JS8":                               # JS8: die Periode ist die Geschwindigkeit
+                import dxm_js8chat
+                self.cbTR.addItem("%s %g s" % (dxm_js8chat.NAMEN.get(float(p), ""), p), p)
+            else:
+                self.cbTR.addItem("T/R %g s" % p, p)
         self.cbTR.setCurrentIndex(max(0, self.cbTR.findData(tr)))
         self.cbTR.blockSignals(False)
         self.cbTR.setVisible(len(info["perioden"]) > 1)
@@ -1039,8 +1213,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.sbFtol.setVisible(mode in ("JT4", "JT9", "JT65", "Q65", "MSK144"))
         self.progressBar.setMaximum(int(round(tr)))
         # Anzeige: Etikett, Knöpfe, Menü
-        self.mode_label.setText(mode)
-        self.mode_label.setStyleSheet("QLabel{color: #000000; background-color: %s}" % self.MODUS_FARBE.get(mode, "#ff6699"))
+        self._modus_etikett()
         an = "QPushButton {background-color: #00ff00; color: #000000; border: 1px solid #32414B; border-radius: 5px; padding: 3px; outline: none;}"
         for m, n in self.MODUS_KNOPF.items():
             b = getattr(self, n, None)
@@ -1049,19 +1222,27 @@ class MainWindow(QMainWindow, SendeSteuerung):
         a = getattr(self, "action" + mode, None)
         if a is not None:
             a.setChecked(True)
+        self.js8_bedienung(mode)                         # JS8: Chat-Seite statt Tx-Felder; LQ8: vier Schritte
         if not dxm_modi.decoder_vorhanden(mode):
-            self.status("%s: Decoder nicht gefunden – bitte WS oder WSJT-X installieren (jt9.exe)." % mode, 15000)
+            if mode in ("LQ8", "JS8"):
+                self.status("%s: der Decoder fehlt im Ordner „decoder“ (%s)." % (mode, "dxm_lq" if mode == "LQ8" else "dxm_js8"),
+                            15000)
+            else:
+                self.status("%s: Decoder nicht gefunden – bitte WS oder WSJT-X installieren (jt9.exe)." % mode, 15000)
         # Standardfrequenz der Betriebsart auf dem aktuellen Band (wie WSJT-X beim Moduswechsel)
         if not start and mode != alt:
-            f = dxm_modi.frequenz(mode, band_of(self.dial))
-            if f and f != self.dial:
-                self.setze_dial(f)
-            if self.E.m.get("BandWechselLoeschen", True):
-                self.decodedTextBrowser.erase()
-                self.decodedTextBrowser2.erase()
-                self.last_period = None
+            if not halten:
+                f = dxm_modi.frequenz(mode, band_of(self.dial))
+                if f and f != self.dial:
+                    self.setze_dial(f)
+                if self.E.m.get("BandWechselLoeschen", True):
+                    self.decodedTextBrowser.erase()
+                    self.decodedTextBrowser2.erase()
+                    self.last_period = None
             self.genStdMsgs(schritt=False)
             self.status("Betriebsart %s · T/R %g s" % (mode, tr), 5000)
+            if halten and mode != "JS8":
+                self.segment_hinweis()
         if hasattr(self, "kontest_anzeige"):
             self.kontest_anzeige()                      # Contest gibt es nur in FT8/FT4/FT2
         self.E.speichern()
@@ -1070,6 +1251,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
     def _tr_gewaehlt(self):
         tr = self.cbTR.currentData()
         if tr:
+            if self.mode == "JS8" and float(tr) != float(self.TRperiod):
+                self.js8_abbrechen()                    # die Rahmen sind für die alte Geschwindigkeit gebaut
             self.E.m["TR_" + self.mode] = str(tr)
             self.modus_setzen(self.mode, start=True)
 
@@ -1269,9 +1452,17 @@ class MainWindow(QMainWindow, SendeSteuerung):
                 elif not b_his and not b_my:
                     from dxm_qso import basis_call
                     t0 = "%s %s " % (basis_call(dx), basis_call(my))
+                    if self.cb_bereich:             # CB-Rufzeichen haben keine Kurzform: ein Rufzeichen als <Hash>
+                        t0 = t0a
                     msgs[3:] = [t0 + rr, t0 + "73"]
             ka = self.kontest()
-            if ka:
+            if getattr(self, "mode", "FT8") == "LQ8":
+                # LQ8: vier Schritte – CQ · Anruf mit Locator und Rapport (Tx1) · „R + Rapport“, darin steckt
+                # schon das 73 (Tx3) · 73 (Tx4). Rapporte von -26 bis +05 dB.
+                from dxm_qso import lq_rapport
+                r = lq_rapport(self.rptSpinBox.value())
+                msgs = ["%s %s %s %s" % (dx, my, g4, r), "", "%s %s R%s" % (dx, my, r), "%s %s 73" % (dx, my), ""]
+            elif ka:
                 # Contest (Einstellungen → Advanced): Locator bzw. RST + Nummer statt dB-Rapport (dxm_kontest)
                 from dxm_qso import std_call
                 if std_call(my) and std_call(dx):
@@ -1317,8 +1508,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
         if not s:
             self.status("%s: keine Nachricht mehr gespeichert." % call)
             return
-        line = "%s %3d %4.1f %4d ~  %s" % (time.strftime(ZEIT, time.gmtime(s["t"])), int(s.get("snr", 0)),
-                                         float(s.get("dt") or 0.0), int(s.get("df", df)), s["msg"])
+        line = dxm_modi.zeile(time.strftime(ZEIT, time.gmtime(s["t"])), int(s.get("snr", 0)), float(s.get("dt") or 0.0),
+                              int(s.get("df", df)), s.get("mode") or self.mode, s["msg"])
         self.zeile_uebernehmen(line)
 
     def zeile_uebernehmen(self, line, mods=Qt.NoModifier):
@@ -1328,24 +1519,30 @@ class MainWindow(QMainWindow, SendeSteuerung):
         # Fahne (Bild-Platzhalter), schmale Leerzeichen und [Land] entfernen – dann wie WSJT-X auswerten
         line = line.replace("\ufffc\u2009", "").replace("\ufffc", "").replace("\u2009", "").replace("\xa0", " ")
         line = re.sub(r"\s*\[[^\]]*\]", "", line)
-        # Betriebsart-Zeichen wie WSJT-X: ~ FT8, + FT4/FT2, # JT65, @ JT9, $ JT4, : Q65, & MSK144, ` FST4
-        m = re.match(r"^(\d\d:?\d\d:?\d\d)\s+(-?\d+)\s+(-?[\d.]+)\s+(\d+)\s+[~+#@$:&`^]{1,2}\s+(.*)$", line.strip())
+        # Spalte „Mode“: die Betriebsart der Zeile (FT8, LQ8, JS8 …)
+        m = dxm_modi.ANZEIGE_RE.match(line.strip())
         if not m:
             return
         snr, df = int(m.group(2)), int(m.group(4))
-        msg = " ".join(re.split(r"\s{2,}", m.group(5).strip())[0].split())
+        zm = dxm_modi.von_spalte(m.group(5), self.mode)
+        msg = " ".join(re.split(r"\s{2,}", m.group(6).strip())[0].split())
         from widgets.displaytext import de_call_and_grid, GRID_RE
         call, grid = de_call_and_grid(msg)
-        words = msg.replace("<", "").replace(">", "").split()
-        if words and words[0] not in ("CQ", "DE", "QRZ") and self.my_call and words[0] != self.my_call:
-            # Nachricht an jemand anderen: wie WSJT-X den Absender nehmen
-            pass
+        if zm == "JS8":
+            # JS8 ist freier Text: in den Chat wechseln statt einen QSO-Ablauf zu beginnen
+            if call and call == self.my_call:
+                return
+            self.js8_uebernehmen(call, grid, snr, df, mods)
+            return
         if not call or call == self.my_call:
             return
         sperre = self.cq_dx_gesperrt(msg)
         if sperre:
             self.cq_dx_hinweis(call, sperre)
             return
+        if zm != self.mode and zm in dxm_modi.MODI:
+            # mitgelesene Zeile einer anderen Betriebsart: dorthin wechseln, Frequenz und Fenster bleiben
+            self.modus_setzen(zm, halten=True)
         self.dxCallEntry.setText(call)
         self.dxGridEntry.setText(grid if GRID_RE.match(grid or "") else "")
         self.rapport_setzen(snr)
@@ -1387,6 +1584,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
                              "tx_df": self.tx_freq, "fmax": 4000,
                              "fmin": int(self.E.m.get("WfSplit", 200) or 200) if str(self.mode).startswith("FST4") else 200,
                              "mode": self.mode, "periode": self.TRperiod, "sub": getattr(self, "submode", 0),
+                             "mitlesen": self.mitlesen(),
                              "ftol": self.sbFtol.value() if self.sbFtol.isVisible() else 0,
                              "dx_call": self.dxCallEntry.text().strip().upper(),
                              "dx_grid": self.dxGridEntry.text().strip().upper(),
@@ -1526,8 +1724,8 @@ class MainWindow(QMainWindow, SendeSteuerung):
 
     def psk_einstellen(self):
         if self.psk:
-            self.psk.setzen(self.cfg_bool("PSKReporter"), self.cfg_bool("PSKReporterTCPIP"), self.my_call, self.my_grid,
-                            self.E.m.get("Antenne", ""), "WSJT-X DX Expedition v" + VERSION, self._psk_rig())
+            self.psk.setzen(self.cfg_bool("PSKReporter"), self.cfg_bool("PSKReporterTCPIP"), self.ham_call, self.my_grid,
+                            self.E.m.get("Antenne", ""), "DX Expedition v" + VERSION, self._psk_rig())
 
     def _psk_rig(self):
         """Funkgerät für PSK Reporter: eigener Text oder der Funkgerätename aus den CAT-Einstellungen."""
@@ -1597,20 +1795,31 @@ class MainWindow(QMainWindow, SendeSteuerung):
     def decode(self, d):
         ts = d["ts"] / 1000.0
         per = int(ts // self.TRperiod)
+        zm = d.get("mode") or self.mode
+        aktiv = zm == self.mode                 # sonst: mitgelesene Zeile einer anderen Betriebsart
+        js = zm == "JS8"
+        if zm == "LQ8" and d.get("osd"):
+            grund = self._lq_zweifelhaft(d)
+            if grund:                           # vermutlich eine Falschdekodierung: nur unter Stationen → False Decodes
+                log("LQ8: unsichere Dekodierung nicht angezeigt (%s): %s" % (grund, d["msg"]))
+                self.stationen.neu(d, band_of(int(d.get("dial") or self.dial)), falsch=True)
+                return
+        if js and d.get("js8") and self.js8_rahmen(d) is False:
+            return                              # dieselbe Sendung zweimal dekodiert
         if self.eigenes_echo(d, per):
             log("Eigenes Sendesignal mitgehört, nicht angezeigt: %s (%+d dB)" % (d["msg"], d["snr"]))
             return
         # zuletzt gehörtes SNR jeder Station – für den Rapport, der tatsächlich gesendet wird
         from widgets.displaytext import de_call_and_grid
         _c, _g = de_call_and_grid(d["msg"])
-        if _c and not d.get("low_confidence"):
+        if _c and not d.get("low_confidence") and aktiv:
             self.__dict__.setdefault("_snr_von", {})[_c.upper()] = (ts, int(d["snr"]))
             self.__dict__.setdefault("_zuletzt_von", {})[_c.upper()] = (time.time(), d["msg"])   # für die CQ-DX-Sperre
             # Rapport für die aktuelle Gegenstation laufend nachführen, solange er noch nicht gesendet ist
             # (Tx1–Tx3) – so steht in Tx2/Tx3 der Wert, mit dem sie gerade gehört wird. Ist er einmal
             # gesendet, bleibt er bei Wiederholungen gleich (wie WSJT-X).
             _q = getattr(self, "qso", None) or {}
-            if (_c.upper() == self.dxCallEntry.text().strip().upper() and self.rapport_auto()
+            if (not js and _c.upper() == self.dxCallEntry.text().strip().upper() and self.rapport_auto()
                     and getattr(self, "ntx", 6) in (1, 2, 3) and int(d["snr"]) != self.rptSpinBox.value()
                     and not (_q.get("call") == _c.upper() and _q.get("rpt_raus"))):
                 n = self.ntx
@@ -1621,13 +1830,16 @@ class MainWindow(QMainWindow, SendeSteuerung):
                 self._naechste(n)
         band = band_of(int(d.get("dial") or self.dial))
         self._archiv_merken(d, band)
+        self.statistik.neu(d, band)
         self._zeile_zeigen(d, band)
-        if getattr(self, "udp", None):
-            self.udp.decode(d)
-        try:
-            self.auto_seq(d)
-        except Exception as e:
-            log("Auto-Seq: %s" % e)
+        # Logbuchprogramme (UDP) und der QSO-Ablauf bekommen nur die gewählte Betriebsart; JS8 ist freier Text
+        if aktiv and not js:
+            if getattr(self, "udp", None):
+                self.udp.decode(d)
+            try:
+                self.auto_seq(d)
+            except Exception as e:
+                log("Auto-Seq: %s" % e)
         self._decode_rest(d, band, ts, per)
 
     def _zeile_zeigen(self, d, band, rechts=True, links_auch=True):
@@ -1635,8 +1847,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
         ts = d["ts"] / 1000.0
         per = int(ts // self.TRperiod)
         hhmmss = time.strftime(ZEIT, time.gmtime(ts))
-        z = (d.get("mode_zeichen") or "~")[:2]
-        line = "%s%4d%5.1f%5d %-2s %s" % (hhmmss, d["snr"], d["dt"], d["df"], z, d["msg"])
+        line = dxm_modi.zeile(hhmmss, d["snr"], d["dt"], d["df"], d.get("mode") or self.mode, d["msg"])
         if links_auch:
             self._zeile_links(d, band, per, line)
         if not rechts:
@@ -1645,6 +1856,9 @@ class MainWindow(QMainWindow, SendeSteuerung):
 
     def _zeile_links(self, d, band, per, line):
         links = self.decodedTextBrowser
+        if (self.last_period is not None and per < self.last_period
+                and float(d.get("tempo") or self.TRperiod) != float(self.TRperiod)):
+            per = self.last_period              # JS8 in anderer Geschwindigkeit (anderer Takt): kein Sprung zurück
         if per != self.last_period:
             self.last_period = per
             self.alert_types = set()
@@ -1659,7 +1873,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
                 self._kopf_offen = sp               # Trennzeile erst mit der ersten Zeile, die auch erscheint
             links.new_period()
         if (not self._zeile_versteckt(d, band) and not self._cq_filter_weg(d["msg"])   # Menü Filter / „nur CQ“
-                and not self._cq_veraltet(d)):
+                and not self._cq_veraltet(d) and not self._js8_hb_weg(d)):
             if getattr(self, "_kopf_offen", None):
                 links.insertLineSpacer(self._kopf_offen)
                 self._kopf_offen = None
@@ -1668,6 +1882,12 @@ class MainWindow(QMainWindow, SendeSteuerung):
     def _zeile_rechts(self, d, band, line):
         my = self.my_call
         to_me = my and my in d["msg"].replace("<", " ").replace(">", " ").split()
+        j = d.get("js8") or {}
+        if j:
+            # JS8: alle Rahmen einer Nachricht an mich (nur der erste trägt mein Rufzeichen), dazu im JS8-Betrieb
+            # alles von der gewählten Station
+            dx = self.dxCallEntry.text().strip().upper()
+            to_me = bool(j.get("fuer_mich")) or (self.mode == "JS8" and bool(dx) and j.get("von") == dx)
         # Einstellung „RxNurMich“ (Vorgabe an): rechts stehen nur Nachrichten, die mein Rufzeichen enthalten,
         # also wer mich ruft bzw. mit mir im QSO ist. Was die Gegenstation an andere sendet (ihr CQ, ihr QSO
         # mit einer anderen Station), gehört nicht dazu – das steht links in der Bandaktivität.
@@ -1681,6 +1901,80 @@ class MainWindow(QMainWindow, SendeSteuerung):
             zeigen = abs(d["df"] - self.rx_freq) <= 10 or self._qso_partner_zeile(d["msg"])
         if zeigen:
             self.decodedTextBrowser2.displayDecodedText(line, d, band, self.mode)
+
+    # ---------- LQ8: unsichere Dekodierungen nachprüfen ----------
+    def _lq_zweifelhaft(self, d):
+        """LQ8-Nachricht, die erst die gründliche Suche des Decoders gefunden hat: Passt sie zu einer echten Station?
+        Falschdekodierungen bestehen aus zufälligen Zeichen – das Rufzeichen gehört dann meist zu keinem Land, oder
+        der Locator liegt weit neben dem Land. Rückgabe: Grund als Text, oder "" wenn nichts dagegen spricht."""
+        from widgets.displaytext import de_call_and_grid, GRID_RE, lq_sammel
+        msg = d["msg"]
+        my = (self.my_call or "").upper()
+        w = msg.replace("<", " ").replace(">", " ").split()
+        call, grid = de_call_and_grid(msg)
+        call = (call or "").upper()
+        if not call or not dxm_cty.ist_rufzeichen(call):
+            return "kein Rufzeichen erkennbar"
+        grid = grid if GRID_RE.match(grid or "") and grid != "RR73" else ""
+        if dxm_cty.phantom_anrufer(self.cty, call, grid):
+            return "Rufzeichen ohne Land" if not self.cty.lookup(call) else "Locator passt nicht zum Land"
+        if grid:
+            return ""
+        # ohne Locator (R + Rapport, 73, Sammelantwort): wenigstens eine der beteiligten Stationen muss bekannt sein
+        sammel = lq_sammel(msg)
+        beteiligt = set([call] + ([z for z, _ in sammel[1]] if sammel else w[:1]))
+        bekannt = set(k for k, v in self.stationen.daten.items() if not v.get("falsch"))
+        bekannt |= {my, self.dxCallEntry.text().strip().upper()}
+        if not (beteiligt & bekannt - {""}):
+            return "keine der Stationen bisher gehört"
+        return ""
+
+    # ---------- Mitlesen: Zähler je Betriebsart, JS8-Heartbeats ----------
+    def _modi_zaehler(self):
+        """Statuszeile: „FT8 24 · LQ8 3 · JS8 5“ – Stationen je Betriebsart in den letzten zwei Minuten auf diesem
+        Band. Nur zu sehen, wenn mehr als eine Betriebsart dekodiert wird."""
+        self._modi_zaehler_t = time.time()
+        lab = getattr(self, "modi_label", None)
+        if lab is None:
+            return
+        modi = [m for m in dxm_modi.GLEICHER_TAKT if m == self.mode or m in self.mitlesen()]
+        if self.mode not in dxm_modi.GLEICHER_TAKT or len(modi) < 2:
+            lab.hide()
+            return
+        from widgets.displaytext import de_call_and_grid
+        jetzt = dxm_zeit.jetzt() * 1000.0
+        band = band_of(int(self.dial))
+        wer = {m: set() for m in modi}
+        for x in reversed(getattr(self, "_archiv", [])[-1500:]):
+            if jetzt - x.get("ts", 0) > 120000:
+                break
+            m = x.get("mode") or "FT8"
+            if m not in wer or x.get("band") != band or x.get("low_confidence"):
+                continue
+            call, _g = de_call_and_grid(x.get("msg", ""))
+            wer[m].add(call or "?%d" % (int(x.get("df", 0)) // 20))     # ohne Rufzeichen: je Frequenz einmal
+        text = " " + " \u00b7 ".join("%s %d" % (m, len(wer[m])) for m in modi) + " "
+        if lab.text() != text:
+            lab.setText(text)
+        if QMainWindow.statusBar(self).currentMessage():
+            lab.setAttribute(Qt.WA_WState_ExplicitShowHide, False)     # erscheint, sobald die Meldung weg ist
+        else:
+            lab.show()
+
+    def _js8_hb_weg(self, d):
+        """Menü Filter → „JS8-Heartbeats ausblenden“: True, wenn die Zeile nicht erscheinen soll (Lebenszeichen und
+        die Antworten darauf). Was an mich geht, bleibt immer sichtbar."""
+        j = d.get("js8")
+        if not j or not self.E.m.get("JS8HeartbeatsAus", False) or j.get("fuer_mich"):
+            return False
+        if j.get("heartbeat") and not j.get("cq"):
+            return True
+        return str(j.get("kommando") or "").startswith("HEARTBEAT")
+
+    def js8_hb_umschalten(self, an):
+        self.E.m["JS8HeartbeatsAus"] = bool(an)
+        self.E.speichern()
+        self.status("JS8-Heartbeats werden ausgeblendet." if an else "JS8-Heartbeats werden angezeigt.", 6000)
 
     # ---------- Menü Filter: auf diesem Band gearbeitete Stationen ausblenden (wie WSJT-X Improved) ----------
     def gearbeitet_aus(self):
@@ -1953,6 +2247,13 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self._nur_cq_stil(an)
         self.cbCQonly.toggled.connect(self.nur_cq_umschalten)
         self.actionNurCQ.toggled.connect(self.nur_cq_umschalten)
+        self.actionJs8Hb = QAction("JS8-Heartbeats ausblenden", self)
+        self.actionJs8Hb.setCheckable(True)
+        self.actionJs8Hb.setToolTip("JS8: die selbsttätigen Lebenszeichen (@HB HEARTBEAT) und die Antworten darauf nicht in der\n"
+                                    "Bandaktivität zeigen. CQ-Rufe und alles, was an dich geht, bleiben sichtbar.")
+        self.actionJs8Hb.setChecked(bool(self.E.m.get("JS8HeartbeatsAus", False)))
+        self.actionJs8Hb.toggled.connect(self.js8_hb_umschalten)
+        menue.addAction(self.actionJs8Hb)
 
     NUR_CQ_TIPP = ("Nur CQ: In der Bandaktivität und im Wasserfall nur Stationen zeigen, die CQ (oder QRZ) rufen.\n"
                    "In der Bandaktivität stehen nur aktive CQ: Ein CQ verschwindet nach 3 Minuten und sobald die\n"
@@ -2072,16 +2373,26 @@ class MainWindow(QMainWindow, SendeSteuerung):
         return bool(q and q.get("call") == dx and dx not in getattr(self, "_geloggt", ()))
 
     def _decode_rest(self, d, band, ts, per):
+        zm = d.get("mode") or self.mode
         if self.psk:
             try:
-                self.psk.decode(d["msg"], d["snr"], d.get("dial") or self.dial, d["df"], int(ts), d.get("mode") or self.mode, d.get("low_confidence", False))
+                if zm == "JS8":
+                    # JS8: gemeldet wird, wer sich mit Rufzeichen und Locator selbst nennt (Heartbeat, CQ)
+                    j = d.get("js8") or {}
+                    if j.get("heartbeat") and j.get("von") and j.get("feld"):
+                        self.psk.melden(j["von"], j["feld"], d["snr"], d.get("dial") or self.dial, d["df"], int(ts), "JS8",
+                                        d.get("low_confidence", False))
+                else:
+                    self.psk.decode(d["msg"], d["snr"], d.get("dial") or self.dial, d["df"], int(ts), zm,
+                                    d.get("low_confidence", False))
             except Exception as e:
                 log("PSK Reporter: %s" % e)
         if self.karte:
             self.karte.station(d, band)
         self.stationen.neu(d, band)
         self._ansage(d)
-        self._dt_pruefen(ts, d)
+        if zm == self.mode:
+            self._dt_pruefen(ts, d)
         if self.wide and self._wasserfall_sichtbar():
             from widgets.displaytext import de_call_and_grid
             call, _g = de_call_and_grid(d["msg"])
@@ -2104,18 +2415,22 @@ class MainWindow(QMainWindow, SendeSteuerung):
 
     def _archiv_merken(self, d, band):
         a = self.__dict__.setdefault("_archiv", [])
-        a.append({k: d[k] for k in ("ts", "snr", "dt", "df", "msg", "mode", "dial", "low_confidence", "ap") if k in d}
-                 | {"band": band, "dial": d.get("dial") or self.dial})
+        e = ({k: d[k] for k in ("ts", "snr", "dt", "df", "msg", "mode", "dial", "low_confidence", "ap", "tempo") if k in d}
+             | {"band": band, "dial": d.get("dial") or self.dial})
+        j = d.get("js8")
+        if j:                                   # JS8: nur, was die Anzeige nach einem Neustart braucht
+            e["js8"] = {k: j[k] for k in ("cq", "heartbeat", "fuer_mich", "von", "an", "kommando") if j.get(k)}
+        a.append(e)
 
     def archiv_zeile_vergessen(self, line):
         """Einzeln gelöschte Zeile auch aus dem Empfangsarchiv nehmen, sonst käme sie nach dem Neustart wieder."""
         line = line.replace("\ufffc\u2009", "").replace("\ufffc", "").replace("\u2009", "").replace("\xa0", " ")
         line = re.sub(r"\s*\[[^\]]*\]", "", line)
-        m = re.match(r"^(\d\d:?\d\d:?\d\d)\s+(-?\d+)\s+(-?[\d.]+)\s+(\d+)\s+\S\s+(.*)$", line.strip())
+        m = dxm_modi.ANZEIGE_RE.match(line.strip())
         if not m:
             return
         hms, df = m.group(1).replace(":", ""), int(m.group(4))
-        msg = " ".join(re.split(r"\s{2,}", m.group(5).strip())[0].split())
+        msg = " ".join(re.split(r"\s{2,}", m.group(6).strip())[0].split())
         vorher = len(getattr(self, "_archiv", []))
         self._archiv = [x for x in getattr(self, "_archiv", [])
                         if not (time.strftime("%H%M%S", time.gmtime(x["ts"] / 1000.0)) == hms and int(x.get("df", -1)) == df
@@ -2124,6 +2439,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
             log("Zeile gelöscht: %s %s" % (hms, msg))
 
     def archiv_speichern(self):
+        self.statistik.gehoert.speichern()
         if not self.E.m.get("ArchivAn", True):
             return
         grenze = (time.time() - self.ARCHIV_STUNDEN * 3600) * 1000
@@ -2151,6 +2467,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
         a = [x for x in a if x.get("ts", 0) >= grenze and x.get("msg")]
         a.sort(key=lambda x: x["ts"])
         self._archiv = a
+        self.statistik.erstes_mal(a)
         if not a:
             return
         for d in a:
@@ -2258,15 +2575,22 @@ class MainWindow(QMainWindow, SendeSteuerung):
         self.labUTC.setText(now.strftime("%Y %b %d" if dxm_i18n.aktiv() else "%d.%m.%Y") + "   " + now.strftime("%H:%M:%S"))
         sec = int(dxm_zeit.jetzt() % self.TRperiod)
         self.progressBar.setValue(sec)
+        if time.time() - getattr(self, "_modi_zaehler_t", 0) > 5:
+            self._modi_zaehler()
         if self.psk and self.psk.fehler:
             self.status("PSK Reporter: " + self.psk.fehler, 1000)
 
     # ---------- Menüs ----------
-    def einstellungen(self):
+    def einstellungen(self, seite=None):
         from dxm_settings import EinstellungenDialog
         dlg = EinstellungenDialog(self)
         self._einst_dlg = dlg
+        if isinstance(seite, str):                       # gleich auf einem bestimmten Reiter öffnen, z. B. „colors_tab“
+            reiter = dlg.findChild(QObject, seite)
+            if reiter is not None and dlg.configuration_tabs.indexOf(reiter) >= 0:
+                dlg.configuration_tabs.setCurrentWidget(reiter)
         schrift_war = (self.cfg("Font"), self.cfg("DecodedTextFont"))
+        ruf_war = self.my_call
         ok = dlg.exec_()
         self._einst_dlg = None
         if ok:
@@ -2290,6 +2614,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
                 self.cbCqDx.setChecked(bool(self.E.m.get("CqDxSperre", True)))     # Schalter im Kasten Automatik
             self.genStdMsgs(schritt=False)              # gewählte Nachricht (z. B. CQ) bleibt
             self._dx_changed()
+            self.ruf_nach_einstellungen(ruf_war)
             self._wd_anzeige()
             if getattr(self, "udp", None):
                 self.udp.einstellen()                   # UDP-Server / Port geändert
@@ -2365,7 +2690,10 @@ class MainWindow(QMainWindow, SendeSteuerung):
             gehoert.add(schluessel)
         spr = m.get("SprAn", False)
         arten = []
-        if self.my_call and worte and worte[0] == self.my_call and not dxm_cty.phantom_anrufer(self.cty, call, grid):
+        j = d.get("js8") or {}
+        js8_mich = bool(j.get("fuer_mich")) and bool(j.get("neu"))      # JS8: Nachricht an mich (einmal je Nachricht)
+        if js8_mich or (self.my_call and worte and worte[0] == self.my_call
+                        and not dxm_cty.phantom_anrufer(self.cty, call, grid)):
             arten.append("TonMich")          # Falschdekodierung (ohne Land, Locator weit daneben): kein Alarm
         elif self._zeile_versteckt(d, d.get("band") or band_of(int(d.get("dial") or self.dial or 0))):
             return                           # Menü Filter: ausgeblendete (gearbeitete) Station – kein Ton, keine Ansage
@@ -3302,8 +3630,28 @@ class MainWindow(QMainWindow, SendeSteuerung):
                            "QMainWindow::separator:hover { background: %s; }" % (grund, hover))
         if hasattr(self, "mitte"):
             self.mitte.farben(grund, hover)
+            self.js8Hoch.farben(grund, hover)
+        self._rahmen_stil(dunkel)
         if hasattr(self, "ziehLeiste"):
             self.ziehLeiste.update()
+
+    def _rahmen_stil(self, dunkel):
+        """Gleicher Rahmen rundherum für alle Textfenster und Listen. Windows zeichnet sonst Textfelder nur unten
+        dunkel, Tabellen dagegen auf allen vier Seiten."""
+        import dxm_farben as F
+        rand = F.d("rand") if dunkel else "#6b7280"
+        for name in ("decodedTextBrowser", "decodedTextBrowser2", "js8Verlauf", "js8Eingabe", "js8Rufe", "js8Plan"):
+            b = getattr(self, name, None)
+            if b is None:
+                continue
+            stil = "#%s {border: 1px solid %s;" % (name, rand)
+            if name == "js8Verlauf" and not dunkel:
+                stil += " background-color: #fff7da;"       # Verlauf hell gelb wie in JS8Call
+            stil += "}"
+            if name == "js8Rufe":
+                stil += " QHeaderView::section {padding: 2px 3px;}"
+            if b.styleSheet() != stil:
+                b.setStyleSheet(stil)
 
     def _knoepfe_stil(self, dunkel):
         """Knöpfe mit eigenem Stylesheet (nur :checked) bekämen im dunklen Stil einen hellen Grund – Grundfarbe ergänzen."""
@@ -3427,7 +3775,7 @@ class MainWindow(QMainWindow, SendeSteuerung):
             self.mainTabs.insertTab(idx, platz, "Karte")
             self._karte_platz = platz
             f = Fenster(None)
-            f.setWindowTitle("Karte – WSJT-X DX Expedition")
+            f.setWindowTitle("Karte – DX Expedition")
             f.setWindowIcon(self.windowIcon())
             QVBoxLayout(f).setContentsMargins(0, 0, 0, 0)
             f.layout().addWidget(self.karte)
@@ -3466,9 +3814,16 @@ class MainWindow(QMainWindow, SendeSteuerung):
             self.config_label.setVisible(neu.strip() != "Default")
             self.menuConfig.actions()[0].setText(neu.strip())
 
-    def ueber(self):
+    def ueber(self, seite=0):
         from dxm_ueber import UeberFenster
-        UeberFenster(self).exec_()
+        UeberFenster(self, seite).exec_()
+
+    def fehlerbericht(self):
+        import dxm_fehlerbericht
+        dxm_fehlerbericht.zeigen(self, log)
+
+    def _fehler_hinweis(self):
+        self.status("Unerwarteter Fehler – steht im Protokoll. Bitte melden: Hilfe → Fehlerbericht erstellen …", 30000)
 
     def closeEvent(self, e):
         self._beenden = True
@@ -4007,6 +4362,8 @@ def schrift_setzen(app, w):
 
 
 def main():
+    fehler_protokollieren()                  # auch beim Start über „DX Expedition.pyw“ (dort lief es bis v1.3.164 ohne)
+    absturz_aufzeichnen()
     QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
     if os.name == "nt":
         # eigenes Symbol in der Taskleiste (sonst zeigt Windows das Python-Symbol)
@@ -4016,7 +4373,7 @@ def main():
         except Exception:
             pass
     app = QApplication(sys.argv)
-    app.setApplicationName("WSJT-X DX Expedition")
+    app.setApplicationName("DX Expedition")
     if os.path.isfile(os.path.join(HIER, "dxmonitor.ico")):
         app.setWindowIcon(QIcon(os.path.join(HIER, "dxmonitor.ico")))      # alle Fenster: Karte, S-Meter, Dialoge
     import dxm_i18n
@@ -4032,6 +4389,10 @@ def main():
                 app.installTranslator(t)
         QLocale.setDefault(QLocale(QLocale.German, QLocale.Germany))
     w = MainWindow()
+    _HINWEIS[:] = [w]
+    wache = QTimer(app)
+    wache.timeout.connect(absturz_wache)
+    wache.start(60000)
     schrift_setzen(app, w)
     stil_setzen(app, w.E.m.get("Dunkel", False))
     w._knoepfe_stil(w.E.m.get("Dunkel", False))
@@ -4048,9 +4409,107 @@ def main():
     rc = app.exec_()
     w.E.m["Fenster"] = bytes(w.saveGeometry().toBase64()).decode()
     w.E.speichern()
+    # fehlt diese Zeile nach einem Start, ist der Lauf abgebrochen (Absturz, Prozess beendet, Rechner aus)
+    log("Ende: DX Expedition v%s · Prozess %d (normal beendet)" % (VERSION, os.getpid()))
     return rc
 
 
+_HINWEIS = []                               # Hauptfenster: zeigt einen unerwarteten Fehler in der Statuszeile
+_absturz = None                             # offene Absturz-Datei (muss offen bleiben, solange das Programm läuft)
+ABSTURZ_DATEI = os.path.join(APPDATA, "DX-Expedition-Absturz.txt")
+
+
+def fehler_protokollieren(abstand=60):
+    """Unerwartete Fehler ins Protokoll schreiben – auch die aus Hintergrund-Abläufen (Empfang, Netz, Funkgerät).
+    Ohne das verschwinden sie, wenn das Programm ohne Konsolenfenster läuft, und ein Fehler in einer
+    Bedienfunktion beendet das Programm ohne jede Meldung.
+    Ein Fehler steht beim ersten Mal ausführlich im Protokoll. Tritt er an derselben Stelle wieder auf, folgt
+    höchstens alle „abstand“ Sekunden eine kurze Zeile: ein Fehler in einem Zeitgeber, der mehrmals je Sekunde
+    läuft, soll die Platte nicht füllen."""
+    import threading
+    gesehen = {}                            # Stelle des Fehlers -> [wie oft, wann zuletzt ins Protokoll geschrieben]
+    sperre = threading.Lock()
+
+    def melden(kopf, typ, wert, tb):
+        try:
+            schritte = traceback.extract_tb(tb)
+            stelle = (getattr(typ, "__name__", str(typ)),) + tuple((f.filename, f.lineno) for f in schritte)
+            ort = "%s Zeile %d" % (os.path.basename(schritte[-1].filename), schritte[-1].lineno) if schritte else "?"
+        except Exception:
+            stelle, ort = (str(typ),), "?"
+        jetzt = time.monotonic()
+        with sperre:
+            e = gesehen.get(stelle)
+            if e is None:
+                if len(gesehen) >= 200:
+                    gesehen.clear()
+                gesehen[stelle] = [1, jetzt]
+                zeile = kopf + "".join(traceback.format_exception(typ, wert, tb))
+            else:
+                e[0] += 1
+                if jetzt - e[1] < abstand:
+                    return
+                e[1] = jetzt
+                zeile = "%swieder in %s, bisher %d-mal: %s" % (
+                    kopf, ort, e[0], "".join(traceback.format_exception_only(typ, wert)).strip())
+        log(zeile)
+        for w in list(_HINWEIS):            # Hinweis in der Statuszeile (über ein Signal: geht auch aus einem Hintergrund-Ablauf)
+            try:
+                w.fehlerHinweis.emit()
+            except Exception:
+                pass
+
+    def im_hintergrund(a):
+        if a.exc_type is SystemExit:
+            return
+        melden("Unerwarteter Fehler im Hintergrund (%s): " % getattr(a.thread, "name", "?"),
+               a.exc_type, a.exc_value, a.exc_traceback)
+
+    sys.excepthook = lambda typ, wert, tb: melden("Unerwarteter Fehler: ", typ, wert, tb)
+    threading.excepthook = im_hintergrund
+
+
+def absturz_aufzeichnen():
+    """Stürzt das Programm hart ab (z. B. in einer Bibliothek für Funkgerät oder Ton), schreibt Python noch auf, in
+    welcher Funktion es gerade war – in eine eigene Datei im Datenordner. Sie kommt mit in den Fehlerbericht."""
+    global _absturz
+    import faulthandler
+    try:
+        if _absturz is not None:
+            faulthandler.disable()
+            _absturz.close()
+            _absturz = None
+        os.makedirs(APPDATA, exist_ok=True)
+        if os.path.isfile(ABSTURZ_DATEI) and os.path.getsize(ABSTURZ_DATEI) > 300000:       # nicht endlos wachsen lassen
+            with open(ABSTURZ_DATEI, "rb") as f:
+                f.seek(-100000, 2)
+                rest = f.read()
+            with open(ABSTURZ_DATEI, "wb") as f:
+                f.write(rest[rest.find(b"\n") + 1:])
+        _absturz = open(ABSTURZ_DATEI, "a", encoding="utf-8")
+        _absturz.write("=== Start %s · v%s · Prozess %d\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), VERSION, os.getpid()))
+        _absturz.flush()
+        faulthandler.enable(_absturz)
+    except Exception as ex:
+        log("Absturz-Aufzeichnung nicht möglich: %s" % ex)
+
+
+def absturz_wache():
+    """Unter Windows landen in der Absturz-Datei auch Fehler aus Bibliotheken, die das Programm übersteht. Meldet
+    eine Bibliothek so etwas laufend, wird die Aufzeichnung abgeschaltet, bevor die Datei groß wird."""
+    global _absturz
+    if _absturz is None:
+        return
+    try:
+        if os.path.getsize(ABSTURZ_DATEI) > 2000000:
+            import faulthandler
+            faulthandler.disable()
+            _absturz.close()
+            _absturz = None
+            log("Absturz-Aufzeichnung für diesen Lauf abgeschaltet: die Datei ist über 2 MB groß geworden.")
+    except Exception:
+        pass
+
+
 if __name__ == "__main__":
-    sys.excepthook = lambda t, v, tb: log("Unerwarteter Fehler: " + "".join(traceback.format_exception(t, v, tb)))
     sys.exit(main())

@@ -169,7 +169,7 @@ def _holen(url):
         from version import VERSION
     except Exception:
         VERSION = ""
-    kopf = {"User-Agent": "WSJT-X-DX-Expedition/%s" % VERSION, "Accept": "*/*"}
+    kopf = {"User-Agent": "DX-Expedition/%s" % VERSION, "Accept": "*/*"}
     with urllib.request.urlopen(urllib.request.Request(url, headers=kopf), timeout=25) as r:
         roh = r.read(4_000_000)
     return roh.decode("utf-8", "replace")

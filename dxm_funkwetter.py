@@ -7,6 +7,7 @@ Datenordner gespeichert – nach einem Neustart oder ohne Internet steht das let
 Klick auf das Bild öffnet hamqsl.com/solar.html, wie es N0NBH für eingebundene Bilder vorsieht.
 """
 import os
+import dxm_ordner
 import threading
 import time
 import urllib.request
@@ -18,7 +19,7 @@ from PyQt5.QtWidgets import QLabel
 URL_BILD = "https://www.hamqsl.com/solar100sc.php"
 URL_SEITE = "https://www.hamqsl.com/solar.html"
 TAKT = 30 * 60                       # Sekunden zwischen zwei Abrufen
-ORDNER = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "WSJT-X DX Expedition")
+ORDNER = dxm_ordner.daten_ordner()
 DATEI = os.path.join(ORDNER, "Funkwetter.gif")
 
 
@@ -35,7 +36,7 @@ def holen(url=URL_BILD):
         from version import VERSION
     except Exception:
         VERSION = ""
-    kopf = {"User-Agent": "WSJT-X-DX-Expedition/%s" % VERSION, "Accept": "image/*"}
+    kopf = {"User-Agent": "DX-Expedition/%s" % VERSION, "Accept": "image/*"}
     with urllib.request.urlopen(urllib.request.Request(url, headers=kopf), timeout=25) as r:
         return r.read(2_000_000)
 

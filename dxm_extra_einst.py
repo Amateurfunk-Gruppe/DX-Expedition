@@ -3,6 +3,7 @@
 (Filter, gesuchte Rufzeichen/Länder, Ansagen, False Decodes, Karte, Darstellung).
 Gespeichert wird nur in den eigenen Einstellungen – WS.ini bleibt unberührt."""
 import os
+import dxm_ordner
 import threading
 import time
 
@@ -99,7 +100,7 @@ def ton_datei(art, m):
             try:
                 dxe_ton_erzeugen(pfad, "-.-. --.-", 650.0)
             except Exception:
-                pfad = os.path.join(os.environ.get("LOCALAPPDATA", HIER), "WSJT-X DX Expedition", "CQ.wav")
+                pfad = os.path.join(dxm_ordner.daten_ordner(os.environ.get("LOCALAPPDATA", HIER)), "CQ.wav")
                 if not os.path.isfile(pfad):
                     dxe_ton_erzeugen(pfad, "-.-. --.-", 650.0)
         return pfad
@@ -116,7 +117,7 @@ def ton_datei(art, m):
         try:
             dxe_ton_erzeugen(pfad)
         except Exception:
-            pfad = os.path.join(os.environ.get("LOCALAPPDATA", HIER), "WSJT-X DX Expedition", "DX-Expedition.wav")
+            pfad = os.path.join(dxm_ordner.daten_ordner(os.environ.get("LOCALAPPDATA", HIER)), "DX-Expedition.wav")
             if not os.path.isfile(pfad):
                 dxe_ton_erzeugen(pfad)
     return pfad

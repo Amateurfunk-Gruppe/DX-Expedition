@@ -411,7 +411,7 @@ class WideGraph(QDialog):
         halter = getattr(self.app, "wfHalter", None)
         if halter is None:
             return
-        fen = pan.GrossFenster(self.app, pan._t("Wasserfall – WSJT-X DX Expedition"))
+        fen = pan.GrossFenster(self.app, pan._t("Wasserfall – DX Expedition"))
         fen.zu.connect(self.gross_zurueck)
         self._platzhalter = pan.Platzhalter()
         self._platzhalter.setText(pan._t("Der Wasserfall steht im großen Fenster.") + "\n" + pan._t("Klick hier: zurückholen"))

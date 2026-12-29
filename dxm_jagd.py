@@ -188,9 +188,9 @@ class Jagd(QObject):
             return
         if a.sender.laeuft() or (a.qso and a.qso.get("call") != self.ziel and a.ntx in (2, 3, 4)):
             return                              # gerade selbst in einem anderen QSO
-        zeile = "%s %3d %4.1f %4d %s  %s" % (time.strftime(ZEIT, time.gmtime(d["ts"] / 1000.0)), int(d.get("snr", 0)),
-                                            float(d.get("dt") or 0.0), int(d.get("df", 0)),
-                                            (d.get("mode_zeichen") or "~")[:2], msg)
+        import dxm_modi
+        zeile = dxm_modi.zeile(time.strftime(ZEIT, time.gmtime(d["ts"] / 1000.0)), int(d.get("snr", 0)),
+                               float(d.get("dt") or 0.0), int(d.get("df", 0)), d.get("mode") or a.mode, msg)
         a.zeile_uebernehmen(zeile)
         if basis_call(a.dxCallEntry.text()) != basis_call(self.ziel):
             return

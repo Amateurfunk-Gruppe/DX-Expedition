@@ -2,12 +2,13 @@
 """Einstellungen → Reiter „Dateien“: CTY.DAT und CALL3.TXT herunterladen (wie WSJT-X, Configuration.cpp).
 
 * CTY.DAT von country-files.com (große Fassung „bigcty“ mit vielen Einzelrufzeichen, wie WSJT-X).
-  Gespeichert im eigenen Datenordner (%LOCALAPPDATA%\\WSJT-X DX Expedition), nicht im Programmordner –
+  Gespeichert im eigenen Datenordner (%LOCALAPPDATA%\\DX Expedition), nicht im Programmordner –
   so überschreibt ein Programm-Update sie nicht. Beim Start wird die neuere von beiden benutzt.
   Länder und Fahnen gelten sofort, ohne Neustart.
 * CALL3.TXT (terrestrisch oder EME) von der WSJT-X-Improved-Seite, wie WSJT-X 3.x.
   Wird von jt9 für JT65/JT4/Q65 gelesen (Deep Search). Die vorige Datei bleibt als CALL3_backup.TXT erhalten."""
 import os
+import dxm_ordner
 import re
 import shutil
 import threading
@@ -17,11 +18,11 @@ from PyQt5.QtCore import QObject, pyqtSignal
 from PyQt5.QtWidgets import QMessageBox
 
 HIER = os.path.dirname(os.path.abspath(__file__))
-DATEN = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "WSJT-X DX Expedition")
+DATEN = dxm_ordner.daten_ordner()
 CTY_URL = "https://www.country-files.com/bigcty/cty.dat"
 CALL3_URL = "https://wsjt-x-improved.sourceforge.io/CALL3.TXT"
 CALL3_EME_URL = "https://wsjt-x-improved.sourceforge.io/CALL3_EME.TXT"
-AGENT = {"User-Agent": "WSJT-X-DX-Expedition"}
+AGENT = {"User-Agent": "DX-Expedition"}
 CALL3 = os.path.join(DATEN, "CALL3.TXT")
 
 

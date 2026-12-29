@@ -15,7 +15,7 @@ from PyQt5.QtCore import QObject, pyqtSignal
 
 import dxm_qrz
 
-AGENT = {"User-Agent": "WSJT-X-DX-Expedition", "Content-Type": "application/json", "Accept": "application/json"}
+AGENT = {"User-Agent": "DX-Expedition", "Content-Type": "application/json", "Accept": "application/json"}
 
 
 def _basis(url):

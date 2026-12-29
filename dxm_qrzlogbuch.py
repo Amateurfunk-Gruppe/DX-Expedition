@@ -39,7 +39,7 @@ def ua():
         from version import VERSION
     except Exception:
         VERSION = "1"
-    return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) WSJT-X-DX-Expedition/%s" % VERSION
+    return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) DX-Expedition/%s" % VERSION
 
 
 # ---------------------------------------------------------------- Seite lesen (ohne Oberfläche, testbar)
@@ -173,7 +173,7 @@ class QrzReiter(QWidget):
         k.addWidget(self.btZurueck)
         b = QPushButton("Mein Logbuch")
         b.setToolTip("Das eigene QRZ.com-Logbuch zeigen")
-        b.clicked.connect(lambda: self.zeigen(self.app.my_call))
+        b.clicked.connect(lambda: self.zeigen(self.app.ham_call))
         k.addWidget(b)
         b = QPushButton("DX Call")
         b.setToolTip("Das QRZ.com-Logbuch der Station im Feld „DX Call“ zeigen")
@@ -181,11 +181,11 @@ class QrzReiter(QWidget):
         k.addWidget(b)
         k.addStretch(1)
         b = QPushButton("Aktualisieren")
-        b.clicked.connect(lambda: self.zeigen(self.call or self.app.my_call, merken=False))
+        b.clicked.connect(lambda: self.zeigen(self.call or self.app.ham_call, merken=False))
         k.addWidget(b)
         b = QPushButton("QRZ-Seite öffnen")
         b.setToolTip("Die QRZ.com-Seite dieses Rufzeichens im Browser öffnen")
-        b.clicked.connect(lambda: self._oeffnen(QRZ_SEITE % (self.call or self.app.my_call)))
+        b.clicked.connect(lambda: self._oeffnen(QRZ_SEITE % (self.call or self.app.ham_call)))
         k.addWidget(b)
         lay.addLayout(k)
 
@@ -228,7 +228,7 @@ class QrzReiter(QWidget):
         super().showEvent(e)
         # beim Öffnen des Reiters: eigenes Logbuch laden (bzw. das gezeigte auffrischen, wenn es älter ist)
         if not self.call:
-            QTimer.singleShot(0, lambda: self.zeigen(self.app.my_call, merken=False))
+            QTimer.singleShot(0, lambda: self.zeigen(self.app.ham_call, merken=False))
         elif time.time() - self.stand > NEU_NACH and not self._laeuft:
             QTimer.singleShot(0, lambda: self.zeigen(self.call, merken=False))
 

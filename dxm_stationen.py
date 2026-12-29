@@ -293,6 +293,13 @@ class Stationen(QWidget):
         if sperre:
             a.cq_dx_hinweis(s["call"], sperre)
             return
+        import dxm_modi
+        if (s.get("mode") or a.mode) != a.mode:
+            # in einer anderen Betriebsart gehört (mitgelesen): wie ein Doppelklick auf ihre Zeile – wechselt dorthin
+            a.zeile_uebernehmen(dxm_modi.zeile(time.strftime(ZEIT, time.gmtime(s["t"])), s["snr"], s["dt"], s["df"],
+                                               s["mode"], s["msg"]))
+            a.status("%s übernommen." % s["call"])
+            return
         a.dxCallEntry.setText(s["call"])
         a.dxGridEntry.setText(s["grid"])
         a.rapport_setzen(s["snr"])
@@ -300,6 +307,6 @@ class Stationen(QWidget):
         if not a.cbHoldTxFreq.isChecked():
             a.TxFreqSpinBox.setValue(s["df"])
         a.genStdMsgs()
-        zeile = "%s %3d %4.1f %4d ~  %s" % (time.strftime(ZEIT, time.gmtime(s["t"])), s["snr"], s["dt"], s["df"], s["msg"])
+        zeile = dxm_modi.zeile(time.strftime(ZEIT, time.gmtime(s["t"])), s["snr"], s["dt"], s["df"], a.mode, s["msg"])
         a.nach_doppelklick(zeile, s["msg"])
         a.status("%s übernommen." % s["call"])

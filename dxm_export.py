@@ -13,7 +13,7 @@ from PyQt5.QtWidgets import (QButtonGroup, QComboBox, QDateEdit, QDialog, QDialo
 
 import dxm_log
 
-PROGRAMM = "WSJT-X DX Expedition"
+PROGRAMM = "DX Expedition"
 from version import VERSION
 
 FORMATE = [
@@ -66,17 +66,36 @@ def zeit(rec):
 # ---------------------------------------------------------------------------
 # Formate
 # ---------------------------------------------------------------------------
+LQ_FAMILIE = ("LQ8", "LQ4", "LQ2", "LQ16")
+LQ_KOMMENTAR = "LQ8 digital mode - https://lq8.org"
+
+
+def fuer_dienst(rec, dienst):
+    """LQ8 steht noch nicht in der ADIF-Liste. Im Log steht es als MODE=MFSK mit SUBMODE=LQ8 (wie FT4, JS8, Q65).
+    Bis zur Aufnahme nehmen es einige Dienste nur anders an (lq8.org, Abschnitt ADIF): LoTW und QRZ.com als
+    MODE=DATA mit SUBMODE=LQ8, eQSL als MODE=MFSK ohne Submode. Alle anderen Datensätze bleiben, wie sie sind."""
+    if (rec.get("SUBMODE") or "").upper() not in LQ_FAMILIE or dienst not in ("lotw", "qrz", "eqsl"):
+        return rec
+    r = dict(rec)
+    if dienst == "eqsl":
+        r["MODE"] = "MFSK"
+        r.pop("SUBMODE", None)
+    else:
+        r["MODE"] = "DATA"
+    return r
+
+
 def adif_text(rec):
     return "".join("<%s:%d>%s " % (k.lower(), len(str(v)), v) for k, v in rec.items() if str(v) != "") + "<eor>"
 
 
-def kopf_adi(titel="WSJT-X DX Expedition ADIF Export"):
+def kopf_adi(titel="DX Expedition ADIF Export"):
     jetzt = time.strftime("%Y%m%d %H%M%S", time.gmtime())
     return ("%s\n<adif_ver:5>3.1.4 <programid:%d>%s <programversion:%d>%s <created_timestamp:15>%s <eoh>\n"
             % (titel, len(PROGRAMM), PROGRAMM, len(VERSION), VERSION, jetzt))
 
 
-def schreibe_adi(recs, ziel, titel="WSJT-X DX Expedition ADIF Export"):
+def schreibe_adi(recs, ziel, titel="DX Expedition ADIF Export"):
     with open(ziel, "w", encoding="utf-8", newline="\n") as f:
         f.write(kopf_adi(titel))
         for r in recs:
@@ -184,7 +203,7 @@ def schreiben(fmt, recs, ziel, app=None, contest=""):
     elif fmt == "adx":
         schreibe_adx(recs, ziel)
     elif fmt == "cabrillo":
-        schreibe_cabrillo(recs, ziel, app.my_call if app else "", app.my_grid if app else "", contest)
+        schreibe_cabrillo(recs, ziel, app.ham_call if app else "", app.my_grid if app else "", contest)
     elif fmt == "csv":
         schreibe_csv(recs, ziel, app.cty if app else None)
 
@@ -268,7 +287,7 @@ class ExportDialog(QDialog):
         endung = {"adi": "adi", "adx": "adx", "cabrillo": "log", "csv": "csv"}[fmt]
         desktop = os.path.join(os.path.expanduser("~"), "Desktop")
         vorschlag = os.path.join(desktop if os.path.isdir(desktop) else os.path.expanduser("~"),
-                                 "%s_Log_%s.%s" % (self.app.my_call or "WSJT-X DX Expedition", time.strftime("%Y-%m-%d"), endung))
+                                 "%s_Log_%s.%s" % (self.app.ham_call or "DX Expedition", time.strftime("%Y-%m-%d"), endung))
         ziel, _ = QFileDialog.getSaveFileName(self, "Log speichern", vorschlag, "*.%s" % endung)
         if not ziel:
             return

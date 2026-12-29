@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""PSK Reporter für den WSJT-X DX Expedition.
+"""PSK Reporter für DX Expedition.
 
 Nachbau von WSJT-X (Network/PSKReporter.cpp, Network/PSKReporterIPFIX.cpp):
 - IPFIX-Pakete an report.pskreporter.info, Port 4739 (UDP oder TCP wie in WSJT-X einstellbar)
@@ -136,7 +136,7 @@ class PskReporter:
         self.lock = threading.Lock()
         self.aktiv = False
         self.tcp = False
-        self.rx = {"call": "", "grid": "", "programm": "WSJT-X DX Expedition", "antenne": "", "rig": ""}
+        self.rx = {"call": "", "grid": "", "programm": "DX Expedition", "antenne": "", "rig": ""}
         self.spots = deque()
         self.cache = {}
         self.seq = 0
@@ -188,7 +188,18 @@ class PskReporter:
             return False
         return self.spot(call, grid if grid_ok else "", int(dial_hz) + int(df), mode, snr, zeit_s)
 
+    def melden(self, call, grid, snr, dial_hz, df, zeit_s, mode, unsicher=False):
+        """Station melden, deren Rufzeichen und Locator schon bekannt sind (JS8: beides steht im Rahmen)."""
+        if not self.aktiv or unsicher:
+            return False
+        call, grid = (call or "").upper(), (grid or "").upper()
+        if not CALL.match(call) or call == self.rx["call"] or not GRID.match(grid):
+            return False
+        return self.spot(call, grid, int(dial_hz) + int(df), mode, snr, zeit_s)
+
     def spot(self, call, grid, freq, mode, snr, zeit_s):
+        if 25_000_000 <= freq < 28_000_000:             # CB-Funk gehört nicht zu PSK Reporter
+            return False
         jetzt = time.time()
         with self.lock:
             letzte = self.cache.get(call)

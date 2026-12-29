@@ -119,7 +119,7 @@ class HamlibUpdate(QObject):
     def _laden(self, bits):
         try:
             os.makedirs(ORDNER, exist_ok=True)
-            req = urllib.request.Request(URL[bits], headers={"User-Agent": "WSJT-X-DX-Expedition"})
+            req = urllib.request.Request(URL[bits], headers={"User-Agent": "DX-Expedition"})
             with urllib.request.urlopen(req, timeout=60) as r, open(NEUE, "wb") as f:
                 gesamt = int(r.headers.get("Content-Length") or 0)
                 n = 0

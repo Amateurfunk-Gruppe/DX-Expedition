@@ -59,7 +59,7 @@ class WerHoert(QObject):
             self.t.stop()
 
     def abfragen(self, sofort=False):
-        call = (self.app.my_call or "").strip().upper()
+        call = (self.app.ham_call or "").strip().upper()
         if not call:
             self.daten.emit([], "Kein eigenes Rufzeichen eingestellt")
             return
@@ -73,7 +73,7 @@ class WerHoert(QObject):
         try:
             q = urllib.parse.urlencode({"senderCallsign": call, "flowStartSeconds": -24 * 3600, "rronly": 1,
                                         "noactive": 1, "appcontact": call})
-            req = urllib.request.Request(ADRESSE + "?" + q, headers={"User-Agent": "WSJT-X-DX-Expedition"})
+            req = urllib.request.Request(ADRESSE + "?" + q, headers={"User-Agent": "DX-Expedition"})
             with urllib.request.urlopen(req, timeout=45) as r:
                 text = r.read().decode("utf-8", "replace")
             self.daten.emit(auswerten(text, call), "")

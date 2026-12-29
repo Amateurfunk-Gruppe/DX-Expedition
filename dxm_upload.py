@@ -2,11 +2,12 @@
 """Log-Upload zu den Diensten, die für Diplome zählen.
 
 LoTW (ARRL): automatisch über das kostenlose ARRL-Programm TQSL (offizieller Weg für Logprogramme).
-DCL (DARC), eQSL, Club Log, QRZ.com: WSJT-X DX Expedition legt eine ADIF-Datei mit den noch nicht
+DCL (DARC), eQSL, Club Log, QRZ.com: DX Expedition legt eine ADIF-Datei mit den noch nicht
 hochgeladenen QSOs bereit und öffnet die Seite im Browser; das Hochladen machst du dort selbst.
 Für jeden Dienst wird getrennt gemerkt, bis zu welchem QSO schon hochgeladen wurde.
 """
 import os
+import dxm_ordner
 import subprocess
 import threading
 import time
@@ -116,7 +117,7 @@ class Upload(QObject):
         """Nur Amateurfunk-QSOs: CB-Funk (11 m) und QSOs mit einem anderen eigenen Rufzeichen
         (z. B. dem CB-Rufzeichen) gehen zu keinem Dienst. Im Log bleiben sie unverändert."""
         import dxm_log
-        mein = getattr(self.app, "my_call", "") or ""
+        mein = getattr(self.app, "ham_call", "") or ""
         return [r for r in recs if dxm_log.amateurfunk(r, mein)]
 
     def offen(self, key):
@@ -131,16 +132,16 @@ class Upload(QObject):
         """Schreibt die offenen QSOs für einen Dienst. Zähler erst mit erledigt() weiter."""
         recs, groesse = X.lesen(self.pfad, int(self.cfg(key).get("ExportOffset", 0)))
         from dxm_qrz import eigenes_rufzeichen
-        recs = [eigenes_rufzeichen(r, alle=(key == "qrz")) for r in self._amateurfunk(recs)]
+        recs = [X.fuer_dienst(eigenes_rufzeichen(r, alle=(key == "qrz")), key) for r in self._amateurfunk(recs)]
         if key == "lotw":
-            ordner = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "WSJT-X DX Expedition", "Upload")
+            ordner = os.path.join(dxm_ordner.daten_ordner(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")), "Upload")
         else:
             ordner = os.path.join(os.path.expanduser("~"), "Desktop")
             if not os.path.isdir(ordner):
                 ordner = os.path.expanduser("~")
         os.makedirs(ordner, exist_ok=True)
         ziel = os.path.join(ordner, "Upload_%s.adi" % NAME[key].split()[0].replace(".", ""))
-        X.schreibe_adi(recs, ziel, "WSJT-X DX Expedition ADIF Export für %s" % NAME[key])
+        X.schreibe_adi(recs, ziel, "DX Expedition ADIF Export für %s" % NAME[key])
         self.vorgemerkt[key] = groesse
         return ziel, len(recs)
 

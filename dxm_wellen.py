@@ -43,7 +43,7 @@ class WellenEbene(QGraphicsItem):
         super().__init__()
         self.karte, self.W, self.kopien, self.xy = karte, W, kopien, xy
         self.setZValue(15)                       # über den Kacheln, unter den Schildern
-        self.cache = {}                          # (call, grid, a) -> [Pfade]
+        self.cache = {}                          # (call, grid, a) -> (Punkte, [(Versatz, fertiger Bogen, sein Rechteck)])
 
     def boundingRect(self):
         return QRectF(-self.W, 0, 3 * self.W, self.W)
@@ -63,7 +63,14 @@ class WellenEbene(QGraphicsItem):
                 elif q0.x() - q.x() > self.W / 2:
                     plus += self.W
                 fertig.append(QPointF(q.x() + plus, q.y()))
-            self.cache[key] = fertig
+            # die Bögen selbst ändern sich nicht (nur der Puls wandert): einmal bauen statt bei jedem Bild
+            boegen = []
+            for off in self.kopien:
+                pfad = QPainterPath(fertig[0] + QPointF(off, 0))
+                for q in fertig[1:]:
+                    pfad.lineTo(q + QPointF(off, 0))
+                boegen.append((off, pfad, pfad.boundingRect().adjusted(-4, -4, 4, 4)))
+            self.cache[key] = (fertig, boegen)
         return self.cache[key]
 
     def paint(self, p, option, widget=None):
@@ -76,15 +83,12 @@ class WellenEbene(QGraphicsItem):
         for s in k.sichtbar():
             if not k.pos(s):
                 continue
-            pkt = self._pfade(s, (round(a[0], 3), round(a[1], 3)))
-            c = farbe(k.kategorie(s))
+            pkt, boegen = self._pfade(s, (round(a[0], 3), round(a[1], 3)))
+            c = farbe(k.kategorie_bild(s))
             ph = phase(s["call"])
             i0, i1 = puls_bereich(len(pkt), ph, not s.get("empf"))
-            for off in self.kopien:
-                pfad = QPainterPath(pkt[0] + QPointF(off, 0))
-                for q in pkt[1:]:
-                    pfad.lineTo(q + QPointF(off, 0))
-                if not pfad.boundingRect().adjusted(-4, -4, 4, 4).intersects(sichtbar):
+            for off, pfad, rahmen in boegen:
+                if not rahmen.intersects(sichtbar):
                     continue
                 stift = QPen(QColor(c.red(), c.green(), c.blue(), 85), 1.2)
                 stift.setCosmetic(True)

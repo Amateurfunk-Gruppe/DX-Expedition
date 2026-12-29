@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Nachbau von WSJT-X widgets/displaytext.cpp (Bandaktivität / Rx-Frequenz).
-Zusatz WSJT-X DX Expedition: Fahne direkt vor dem Rufzeichen der sendenden Station."""
+Zusatz DX Expedition: Fahne direkt vor dem Rufzeichen der sendenden Station."""
 import math
 import re
 import time
@@ -8,6 +8,8 @@ from PyQt5.QtCore import Qt, pyqtSignal, QUrl, QEvent, QTimer, QObject
 from PyQt5.QtGui import (QColor, QFont, QPalette, QTextBlockFormat, QTextCharFormat, QTextCursor, QTextFormat,
                          QTextImageFormat, QTextDocument)
 from PyQt5.QtWidgets import QAction, QTextBrowser, QToolTip
+
+import dxm_modi
 
 TOKENS = re.compile(r"""^(?:(?P<dual>[A-Z0-9/]+)\sRR73;\s)?
   (?:(?P<word1>(?:CQ|DE|QRZ)(?:\s?DX|\s(?:[A-Z]{1,4}|\d{3}))|[A-Z0-9/]+|\.{3})\s)
@@ -58,8 +60,44 @@ def lesbar(fg, bg):
 ZEIT = "%H:%M:%S"           # Uhrzeit (UTC) vorne in jeder Zeile von Bandaktivität und Rx-Frequenz
 
 
+JS8_RE = re.compile(r"^([@]?[A-Z0-9/]{3,}):(?:\s+(.*))?$")
+# LQ8-Sammelnachrichten einer DX-Station an bis zu zwei Anrufer: „<A> R+05 <B> R-03 <DX>“ und „<A> <B> <DX> 73“ –
+# der Absender steht am Schluss
+LQ_SAMMEL_RE = re.compile(r"^(?:<[^<>]+>\s+R[+-]\d\d\s+){1,2}<([^<>]+)>$")
+LQ_SAMMEL73_RE = re.compile(r"^(?:<[^<>]+>\s+){1,2}<([^<>]+)>\s+73$")
+_RUF_GROB = re.compile(r"^[A-Z0-9/]{3,13}$")
+
+
+def lq_sammel(msg):
+    """LQ8-Sammelnachricht zerlegen: (Absender, [(Ziel, „R+05“ oder „73“)]) oder None."""
+    t = " ".join((msg or "").split())
+    m = LQ_SAMMEL_RE.match(t)
+    if m:
+        ziele = re.findall(r"<([^<>]+)>\s+(R[+-]\d\d)", t)
+        return m.group(1), ziele
+    m = LQ_SAMMEL73_RE.match(t)
+    if m:
+        rufe = re.findall(r"<([^<>]+)>", t)
+        return m.group(1), [(r, "73") for r in rufe[:-1]]
+    return None
+
+
 def de_call_and_grid(msg):
+    if msg.startswith("\u2026"):                # JS8: Fortsetzung, deren Anfang (mit dem Absender) nicht gehört wurde
+        return "", ""
+    sammel = lq_sammel(msg) if msg.startswith("<") else None
+    if sammel:
+        ab = sammel[0]
+        return (ab if _RUF_GROB.match(ab) and any(c.isdigit() for c in ab) and any(c.isalpha() for c in ab) else ""), ""
     m = msg.replace("<", "").replace(">", "")
+    j = JS8_RE.match(m)
+    if j:
+        # JS8: „RUFZEICHEN: Text“ – der Absender steht vorn; ein Locator nur bei Heartbeat, CQ und „GRID“
+        rest = (j.group(2) or "").split()
+        grid = ""
+        if rest and (rest[0] in ("@HB", "@ALLCALL") or "GRID" in rest[:-1]) and GRID_RE.match(rest[-1]):
+            grid = rest[-1]
+        return j.group(1), grid
     p = m.find("; ")
     if p >= 0:
         m = m[p + 2:]
@@ -232,7 +270,7 @@ class DisplayText(QTextBrowser):
         blk = doc.firstBlock() if self.oben else doc.lastBlock()
         n = 0
         while blk.isValid() and n < 6:
-            if re.search(r"~\s+[\ufffc\u2009 ]*(CQ|QRZ) ", blk.text()):
+            if re.search(dxm_modi.SPALTE + r"\s+[\ufffc\u2009 ]*(CQ|QRZ) ", blk.text()):
                 self.effekt_starten(blk)
                 n += 1
             blk = blk.next() if self.oben else blk.previous()
@@ -280,10 +318,10 @@ class DisplayText(QTextBrowser):
         cur.select(cur.LineUnderCursor)
         line = cur.selectedText().replace("\u2029", " ").replace("\ufffc\u2009", "").replace("\ufffc", "")
         line = re.sub(r"\s*\[[^\]]*\]", "", line.replace("\u2009", "").replace("\xa0", " "))
-        m = re.match(r"^(\d\d:?\d\d:?\d\d)\s+(-?\d+)\s+(-?[\d.]+)\s+(\d+)\s+~\s+(.*)$", line.strip())
+        m = dxm_modi.ANZEIGE_RE.match(line.strip())
         if not m:
             return ""
-        msg = " ".join(re.split(r"\s{2,}", m.group(5).strip())[0].split())
+        msg = " ".join(re.split(r"\s{2,}", m.group(6).strip())[0].split())
         call, _ = de_call_and_grid(msg)
         return call or ""
 
@@ -296,10 +334,10 @@ class DisplayText(QTextBrowser):
         cur.select(cur.LineUnderCursor)
         line = cur.selectedText().replace("\u2029", " ").replace("\ufffc\u2009", "").replace("\ufffc", "")
         line = re.sub(r"\s*\[[^\]]*\]", "", line.replace("\u2009", "").replace("\xa0", " "))
-        m = re.match(r"^(\d\d:?\d\d:?\d\d)\s+(-?\d+)\s+(-?[\d.]+)\s+(\d+)\s+~\s+(.*)$", line.strip())
+        m = dxm_modi.ANZEIGE_RE.match(line.strip())
         if not m:
             return ""
-        w = re.split(r"\s{2,}", m.group(5).strip())[0].replace("<", "").replace(">", "").split()
+        w = re.split(r"\s{2,}", m.group(6).strip())[0].replace("<", "").replace(">", "").split()
         if len(w) >= 2 and w[0] == my:
             return w[1]
         if len(w) >= 2 and w[1] == my and w[0] != "CQ":
@@ -370,11 +408,12 @@ class DisplayText(QTextBrowser):
         return bool(self.app is not None and self.app.E.m.get("FahneSpalte", True))
 
     # ---- Spaltenlinien (senkrecht) und beschrifteter Spaltenkopf ----
-    # Zeile: „hh:mm:ss  snr   dt freq ~  Nachricht … [Entfernung Richtung]“ – die Felder stehen an festen Stellen
+    # Zeile: „hh:mm:ss  snr   dt freq FT8 Nachricht … [Entfernung Richtung]“ – die Felder stehen an festen Stellen
     _ZEILE_RE = re.compile(r"^\d\d:\d\d:\d\d\s+(-?\d+|Tx)\s")     # Dekodierung oder eigene Aussendung
     _DIST_RE = re.compile(r"\[\d+ (km|mi)[ \]]|\[\d+°\]")
-    SPALTEN_GRENZEN = (8, 12, 17, 22)    # Zeichen, vor denen eine Linie steht: dB, DT, Freq, Modus/Nachricht
-    SPALTE_NACHRICHT = 26                # hier beginnt die Nachricht (bzw. die Fahne davor)
+    SPALTEN_GRENZEN = (8, 12, 17, 22, 26)    # Zeichen, vor denen eine Linie steht: dB, DT, Freq, Betriebsart, Nachricht
+    SPALTE_MODUS = 23                    # hier steht die Betriebsart (drei Zeichen)
+    SPALTE_NACHRICHT = 27                # hier beginnt die Nachricht (bzw. die Fahne davor)
 
     def spalten_linien(self):
         return bool(self.app is not None and self.app.E.m.get("SpaltenLinien", True))
@@ -551,7 +590,7 @@ class DisplayText(QTextBrowser):
         h = label.height()
         grenzen = [dx + x for x in sp["fest"]]
         links = [dx + self.document().documentMargin() - self.horizontalScrollBar().value()] + grenzen
-        titel = ["UTC", "dB", "DT", "Freq"]
+        titel = ["UTC", "dB", "DT", "Freq", "Mode"]
         p.setPen(farbe)
         for i, t in enumerate(titel):
             p.drawText(QRectF(links[i], 0, links[i + 1] - links[i], h), Qt.AlignCenter, t)
@@ -810,9 +849,10 @@ class DisplayText(QTextBrowser):
 
     # ---- Einfügen wie WSJT-X, plus Fahne vor dem Rufzeichen ----
     def insertText(self, text, bg=None, fg=None, call1="", call2="", flag=None, flag_call="", flag_tip="", trenner=False,
-                   dxe_call="", flag_pos=-1, kursiv=False):
+                   dxe_call="", flag_pos=-1, kursiv=False, modus=""):
         """flag_pos >= 0: Fahne an dieser Stelle (Spalte „Fahnen in einer Reihe“) statt vor dem Rufzeichen;
-        ohne Land kommt dort ein leerer Platzhalter gleicher Breite hin, damit alle Nachrichten bündig bleiben."""
+        ohne Land kommt dort ein leerer Platzhalter gleicher Breite hin, damit alle Nachrichten bündig bleiben.
+        modus: Betriebsart der Zeile – ihr Kürzel in der Spalte wird in der Farbe der Betriebsart hinterlegt."""
         doc = self.document()
         sb = self.verticalScrollBar()
         oben = self.oben
@@ -831,7 +871,7 @@ class DisplayText(QTextBrowser):
         c.beginEditBlock()                       # eine Zeile = ein Layout-Durchgang (oben einfügen bleibt flott)
         try:
             self._zeile_einfuegen(c, doc, oben, text, bf, f, bg, fg, call1, call2, flag, flag_call, flag_tip, trenner,
-                                  dxe_call, flag_pos, kursiv)
+                                  dxe_call, flag_pos, kursiv, modus)
         finally:
             c.endEditBlock()
         if oben:
@@ -846,7 +886,7 @@ class DisplayText(QTextBrowser):
         return c.block()
 
     def _zeile_einfuegen(self, c, doc, oben, text, bf, f, bg, fg, call1, call2, flag, flag_call, flag_tip, trenner,
-                         dxe_call, flag_pos, kursiv):
+                         dxe_call, flag_pos, kursiv, modus=""):
         if dxe_call:
             f.setFontWeight(QFont.Bold)          # DX-Expedition: ganze Zeile fett
         if kursiv:
@@ -885,6 +925,9 @@ class DisplayText(QTextBrowser):
                 i = text.find(call)
                 if i >= 0:
                     marks.append((i, len(call), self.highlighted_calls[call]))
+        if modus and text[self.SPALTE_MODUS:self.SPALTE_MODUS + 3] == dxm_modi.kurz(modus):
+            # Betriebsart als farbiges Schildchen (FT8, JS8 und LQ8 stehen beim Mitlesen durcheinander in der Liste)
+            marks.append((self.SPALTE_MODUS, 3, (QColor(dxm_modi.farbe(modus)), QColor("#000000"))))
         if dxe_call:                             # Rufzeichen der DX-Expedition: goldenes Kästchen
             m = re.search(r"(?<![A-Z0-9/])<?" + re.escape(dxe_call) + r">?(?![A-Z0-9/])", text)
             if m:
@@ -969,8 +1012,8 @@ class DisplayText(QTextBrowser):
         lk = self.app.cty.lookup(call)
         if not lk:
             return line, False
-        start = line.find("~  ")
-        start = start + 3 if start >= 0 else 0
+        m0 = dxm_modi.ANZEIGE_RE.match(line)
+        start = m0.start(6) if m0 else 0
         m = re.compile(r"(?<![A-Z0-9/])<?" + re.escape(call) + r">?(?![A-Z0-9/])").search(line, start)
         if not m:
             return line, False
@@ -1026,14 +1069,17 @@ class DisplayText(QTextBrowser):
         return self.leftJustifyAppendage(message, extra), bg, fg
 
     def displayDecodedText(self, line, d, band, mode="FT8"):
-        """line = fertig formatierte Zeile 'hh:mm:ss  snr   dt freq ~  msg'; d = Decode mit msg/df/snr."""
+        """line = fertig formatierte Zeile 'hh:mm:ss  snr   dt freq FT8 msg'; d = Decode mit msg/df/snr."""
         app = self.app
         msg = d["msg"]
         bg = fg = None
         words = msg.split()
-        is73 = any(w in ("73", "RR73") for w in words)
+        js8 = d.get("mode") == "JS8"
+        is73 = any(w in ("73", "RR73") for w in words) and not js8      # JS8 ist freier Text: „73“ darin ist kein QSO-Ende
         s = " " + msg + " "
         cqcall = " CQ " in s or " CQDX " in s or " QRZ " in s or (is73 and app.cfg_bool("Highlight73", True))
+        if js8:
+            cqcall = bool((d.get("js8") or {}).get("cq"))
         # DX-Expedition, die selbst sendet: immer zeigen (auch bei „CQ only“), fett, Rufzeichen golden
         dxe = app.dxe_sender(msg) if app.E.m.get("DXEFarbe", True) else ""
         if app.cq_only and not cqcall and not dxe:
@@ -1115,15 +1161,15 @@ class DisplayText(QTextBrowser):
             i = line.rfind(msg)
             fpos = i if i > 0 else -1
         blk = self.insertText(message.rstrip(), bg, fg, "", dx_call, flag=flag, flag_call=dx_call, flag_tip=tip, dxe_call=dxe,
-                              flag_pos=fpos, kursiv=phantom)
+                              flag_pos=fpos, kursiv=phantom, modus=d.get("mode") or mode)
         # Effekt, wenn jemand CQ ruft – nur bei frisch empfangenen Zeilen, nicht beim Wiederherstellen
-        if self.effekt != "aus" and not phantom and msg.startswith(("CQ ", "QRZ ")) and \
+        if self.effekt != "aus" and not phantom and (msg.startswith(("CQ ", "QRZ ")) or (js8 and cqcall)) and \
                 abs(time.time() * 1000 - d.get("ts", 0)) < 30000:
             self.effekt_starten(blk)
 
     def displayTransmittedText(self, text, mode, tx_freq, tr_period=15):
         import time
         t = time.strftime(ZEIT, time.gmtime(int(time.time() // tr_period * tr_period)))
-        line = "%s  Tx      %4d ~  %s" % (t, tx_freq, text)
+        line = dxm_modi.tx_zeile(t, tx_freq, mode, text)
         _, bg, fg = self.app.highlight(["Tx"])
         self.insertText(line, bg, fg, flag_pos=len(line) - len(text) if self.fahnen_spalte() else -1)

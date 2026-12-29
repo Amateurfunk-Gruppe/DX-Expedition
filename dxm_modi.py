@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
-"""Alle Betriebsarten von WSJT-X: Takt, Decoder-Aufruf, Sendesignal.
+"""Alle Betriebsarten: Takt, Decoder-Aufruf, Sendesignal.
 
-Empfang: FT8 mit unserem eigenen Decoder (decoder/dxm_ft8.exe), alle anderen mit dem Original-Decoder
-jt9 aus der installierten WS- bzw. WSJT-X-Version (jt9 -5 FT4, -6 JT65, -9 JT9, -4 JT4, -3 Q65,
--k MSK144, -7 FST4, -W FST4W), WSPR mit wsprd.
+Empfang: FT8 mit unserem eigenen Decoder (decoder/dxm_ft8.exe), LQ8 mit decoder/dxm_lq.exe, JS8 mit decoder/dxm_js8.exe,
+alle anderen mit dem Original-Decoder jt9 aus der installierten WS- bzw. WSJT-X-Version (jt9 -5 FT4, -6 JT65, -9 JT9,
+-4 JT4, -3 Q65, -k MSK144, -7 FST4, -W FST4W), WSPR mit wsprd.
 Senden: decoder/dxm_tx.exe – baut das Signal mit den WSJT-X-Routinen (genft4, gen65, genq65 …)
-genau wie widgets/mainwindow.cpp und Modulator/Modulator.cpp.
+genau wie widgets/mainwindow.cpp und Modulator/Modulator.cpp; LQ8 und JS8 mit ihren eigenen Programmen.
 """
 import glob
 import os
@@ -20,6 +20,10 @@ MODI = {
     "FT4":    {"perioden": [7.5], "periode": 7.5, "jt9": ["-5"], "zeichen": "+", "sub": [], "start": 0.3},
     # FT2 (WSJT-X Improved 3.1 / WS): wie FT4, doppelt so schnell; Decoder nur in deren jt9
     "FT2":    {"perioden": [3.75], "periode": 3.75, "jt9": ["--ft2"], "zeichen": "+", "sub": [], "start": 0.5},
+    # LQ8 (HB9IPH, lq8.org): Ton und Takt wie FT8, QSO in vier Schritten; Decoder und Sender decoder/dxm_lq.exe
+    "LQ8":    {"perioden": [15], "periode": 15, "jt9": None, "zeichen": "~", "sub": [], "start": 0.5},
+    # JS8 (JS8Call): freier Text; vier Geschwindigkeiten = vier Perioden; Decoder und Sender decoder/dxm_js8.exe
+    "JS8":    {"perioden": [15, 10, 6, 30], "periode": 15, "jt9": None, "zeichen": "~", "sub": [], "start": 0.5},
     "FST4":   {"perioden": [15, 30, 60, 120, 300, 900, 1800], "periode": 60, "jt9": ["-7"], "zeichen": "`",
                "sub": [], "start": 1.0},
     "FST4W":  {"perioden": [120, 300, 900, 1800], "periode": 120, "jt9": ["-W"], "zeichen": "`", "sub": [], "start": 1.0},
@@ -32,7 +36,49 @@ MODI = {
     "MSK144": {"perioden": [5, 10, 15, 30], "periode": 15, "jt9": ["-k"], "zeichen": "&", "sub": [], "start": 0.0},
     "WSPR":   {"perioden": [120], "periode": 120, "jt9": None, "zeichen": "", "sub": [], "start": 1.0},
 }
-REIHENFOLGE = ["FT8", "FT4", "FT2", "MSK144", "Q65", "JT65", "JT9", "JT4", "FST4", "FST4W", "WSPR"]
+REIHENFOLGE = ["FT8", "FT4", "FT2", "LQ8", "JS8", "MSK144", "Q65", "JT65", "JT9", "JT4", "FST4", "FST4W", "WSPR"]
+
+# Betriebsarten, die im selben 15-Sekunden-Takt laufen und sich gleichzeitig dekodieren lassen („Mitlesen“)
+GLEICHER_TAKT = ("FT8", "LQ8", "JS8")
+
+# Kurzname für die Spalte „Betriebsart“ in Bandaktivität und Rx-Frequenz (drei Zeichen)
+KURZ = {"FT8": "FT8", "FT4": "FT4", "FT2": "FT2", "LQ8": "LQ8", "JS8": "JS8", "MSK144": "MSK", "Q65": "Q65", "JT65": "J65",
+        "JT9": "JT9", "JT4": "JT4", "FST4": "FS4", "FST4W": "FSW", "WSPR": "WSP"}
+_VON_KURZ = {v: k for k, v in KURZ.items()}
+# frühere Schreibweise der Spalte (Zeichen wie in WSJT-X) – wird beim Lesen einer Zeile weiter verstanden
+_VON_ZEICHEN = {"~": "FT8", "+": "FT4", "#": "JT65", "@": "JT9", "$": "JT4", ":": "Q65", "&": "MSK144", "`": "FST4"}
+SPALTE = r"(?:[A-Z][A-Z0-9]{2}|[~+#@$:&`^]{1,2})"
+ANZEIGE_RE = re.compile(r"^(\d\d:?\d\d:?\d\d)\s+(-?\d+)\s+(-?[\d.]+)\s+(\d+)\s+(" + SPALTE + r")\s+(.*)$")
+
+
+# Farbe je Betriebsart (wie die Anzeige unten links in WSJT-X/WS; LQ8 und JS8 eigene Farben)
+FARBE = {"FT8": "#ff6699", "FT4": "#ff0099", "FT2": "#ffb000", "LQ8": "#ffe066", "JS8": "#66ccff", "MSK144": "#ff6666",
+         "Q65": "#99ff33", "JT65": "#66ff66", "JT9": "#6699ff", "JT4": "#cc99ff", "FST4": "#99ff66", "FST4W": "#6699ff",
+         "WSPR": "#ff66ff"}
+
+
+def farbe(mode):
+    return FARBE.get(mode, "#ff6699")
+
+
+def kurz(mode):
+    return KURZ.get(mode) or (str(mode or "FT8") + "   ")[:3]
+
+
+def von_spalte(text, vorgabe="FT8"):
+    """Betriebsart aus der Spalte einer angezeigten Zeile („JS8“, „LQ8“ … oder das frühere Zeichen)."""
+    t = (text or "").strip()
+    return _VON_KURZ.get(t) or vorgabe          # frühere Zeichen (~ + # …): die gewählte Betriebsart
+
+
+def zeile(zeit, snr, dt, df, mode, msg):
+    """Eine Zeile für Bandaktivität / Rx-Frequenz: Zeit, dB, DT, Frequenz, Betriebsart, Nachricht."""
+    return "%s%4d%5.1f%5d %-3s %s" % (zeit, int(snr), float(dt), int(df), kurz(mode), msg)
+
+
+def tx_zeile(zeit, df, mode, msg):
+    """Zeile für eine eigene Aussendung."""
+    return "%s  Tx      %4d %-3s %s" % (zeit, int(df), kurz(mode), msg)
 
 # Standardfrequenzen aus WSJT-X (models/FrequencyList.cpp, IARU Region 1), je Betriebsart und Band (Hz)
 try:
@@ -57,10 +103,20 @@ def info(mode):
     return MODI.get(mode, MODI["FT8"])
 
 
+def bandbreite(mode, periode=15.0):
+    """Breite des Signals in Hz (für „Freie Stelle suchen“): acht Töne; JS8 je nach Geschwindigkeit."""
+    if mode == "JS8":
+        return {15.0: 50, 10.0: 80, 6.0: 160, 30.0: 25}.get(float(periode or 15.0), 50)
+    return 50
+
+
 def signaldauer(mode, periode):
     """Länge des Sendesignals in Sekunden (wie WSJT-X)."""
-    if mode == "FT8":
+    if mode in ("FT8", "LQ8"):
         return 79 * 1920 / 12000.0
+    if mode == "JS8":
+        import dxm_js8
+        return 79 * dxm_js8.tempo(periode)["nsps"] / 12000.0
     if mode == "FT4":
         return 105 * 576 / 12000.0
     if mode == "FT2":
@@ -90,14 +146,20 @@ def ton_start(mode, periode):
         return 0.5
     if mode == "Q65" and int(periode) <= 30:
         return 0.5
+    if mode == "JS8":
+        import dxm_js8
+        return dxm_js8.tempo(periode)["start"]
     return info(mode)["start"]
 
 
 def decode_nach(mode, periode):
     """Sekunden nach Periodenbeginn, ab denen decodiert wird: kurz nach Signalende, damit die Antwort
     noch in die nächste Periode passt."""
-    if mode == "FT8":
+    if mode in ("FT8", "LQ8"):
         return 14.3
+    if mode == "JS8":
+        # Normal im selben Augenblick wie FT8 und LQ8 (eine Aufnahme für alle drei); die anderen kurz vor Periodenende
+        return 14.3 if float(periode) == 15.0 else float(periode) - 0.4
     if mode == "FT2":
         return 3.3                      # Signal endet bei 3,02 s; Antwort muss in die nächste Periode passen
     return min(periode - 0.25, ton_start(mode, periode) + signaldauer(mode, periode) + 0.6)
@@ -126,9 +188,21 @@ def programm(name):
     return shutil.which(name) or ""
 
 
+def lq_exe():
+    return programm("dxm_lq")
+
+
+def js8_exe():
+    return programm("dxm_js8")
+
+
 def decoder_vorhanden(mode):
     if mode == "FT8":
         return True
+    if mode == "LQ8":
+        return bool(lq_exe())
+    if mode == "JS8":
+        return bool(js8_exe())
     if mode == "WSPR":
         return bool(programm("wsprd"))
     return bool(programm("jt9"))

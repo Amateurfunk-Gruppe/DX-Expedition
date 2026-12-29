@@ -23,7 +23,7 @@ from PyQt5.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFileDialog, 
 import dxm_log
 
 API_URL = os.environ.get("DXM_QRZ_URL", "https://logbook.qrz.com/api")
-VERSION = "WSJT-X-DX-Expedition/1.0"
+VERSION = "DX-Expedition/1.0"
 
 
 # ---------- API-Schlüssel geschützt speichern (Windows DPAPI) ----------
@@ -41,7 +41,7 @@ def _dpapi(daten, schuetzen):
     aus = BLOB()
     crypt = ctypes.windll.crypt32
     if schuetzen:
-        ok = crypt.CryptProtectData(ctypes.byref(ein), "WSJT-X DX Expedition QRZ", None, None, None, 0x01, ctypes.byref(aus))
+        ok = crypt.CryptProtectData(ctypes.byref(ein), "DX Expedition QRZ", None, None, None, 0x01, ctypes.byref(aus))
     else:
         ok = crypt.CryptUnprotectData(ctypes.byref(ein), None, None, None, None, 0x01, ctypes.byref(aus))
     if not ok:
@@ -231,11 +231,12 @@ class QrzLogbuch(QObject):
             if i >= 0:
                 text = text[i + 5:]
         recs = self._amateurfunk(dxm_log.adif_records(text))
-        kopf = "WSJT-X DX Expedition ADIF Export für QRZ.com\n<adif_ver:5>3.1.4 <programid:20>WSJT-X DX Expedition <eoh>\n"
+        kopf = "DX Expedition ADIF Export für QRZ.com\n<adif_ver:5>3.1.4 <programid:13>DX Expedition <eoh>\n"
         with open(ziel, "w", encoding="utf-8", newline="\n") as f:
             f.write(kopf)
+            import dxm_export
             for r in recs:
-                f.write(adif_text(eigenes_rufzeichen(r)) + "\n")
+                f.write(adif_text(dxm_export.fuer_dienst(eigenes_rufzeichen(r), "qrz")) + "\n")
         self.cfg["ExportOffset"] = len(roh)
         self.E.speichern()
         return len(recs)
@@ -282,7 +283,8 @@ class QrzLogbuch(QObject):
 
     def _insert(self, rec):
         """Gibt 'neu', 'doppelt' oder eine Fehlermeldung zurück."""
-        a = self._post({"ACTION": "INSERT", "ADIF": adif_text(eigenes_rufzeichen(rec))})
+        import dxm_export
+        a = self._post({"ACTION": "INSERT", "ADIF": adif_text(dxm_export.fuer_dienst(eigenes_rufzeichen(rec), "qrz"))})
         if a.get("RESULT") in ("OK", "REPLACE"):
             return "neu"
         grund = a.get("REASON", "") or a.get("RESULT", "") or "keine Antwort"

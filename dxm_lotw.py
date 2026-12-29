@@ -6,7 +6,7 @@ Hochladen: wie der Knopf „Senden“ im Fenster Log-Upload (TQSL signiert, offi
   Rufzeichen-Zertifikat), wird es erst nach 2 Stunden wieder versucht und einmal gemeldet.
 Bestätigungen: LoTW-Bericht lotwreport.adi mit Rufzeichen und LoTW-Kennwort (das von der ARRL-Mail),
   höchstens alle 6 Stunden, nur seit der letzten Abfrage. Die Bestätigungen kommen in eine eigene Datei
-  (%LOCALAPPDATA%\\WSJT-X DX Expedition\\LoTW-Bestaetigungen.json) – die Log-Datei selbst bleibt
+  (%LOCALAPPDATA%\\DX Expedition\\LoTW-Bestaetigungen.json) – die Log-Datei selbst bleibt
   unverändert. Beim Lesen des Logs wird LOTW_QSL_RCVD=Y ergänzt: Logbuch-Spalte „LoTW“, Statistik
   und die grünen Länder auf der Karte („Gearbeitet“) zeigen die Bestätigungen.
 Das Kennwort wird unter Windows mit DPAPI verschlüsselt gespeichert (nur dein Windows-Konto kann es lesen).
@@ -15,6 +15,7 @@ import base64
 import datetime
 import json
 import os
+import dxm_ordner
 import threading
 import time
 import urllib.parse
@@ -22,10 +23,10 @@ import urllib.request
 
 from PyQt5.QtCore import QObject, QTimer, pyqtSignal
 
-ORDNER = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "WSJT-X DX Expedition")
+ORDNER = dxm_ordner.daten_ordner()
 DATEI = os.path.join(ORDNER, "LoTW-Bestaetigungen.json")
 BERICHT = "https://lotw.arrl.org/lotwuser/lotwreport.adi"
-UA = "WSJT-X-DX-Expedition"
+UA = "DX-Expedition"
 
 HOCH_ABSTAND = 10 * 60          # höchstens alle 10 Minuten hochladen
 HOCH_FEHLER_PAUSE = 2 * 3600    # nach einem Fehler 2 Stunden Ruhe
@@ -119,8 +120,11 @@ def ergaenzen(recs):
         if (r.get("LOTW_QSL_RCVD") or "").upper() == "Y":
             continue
         mode = r.get("SUBMODE") or r.get("MODE", "")
+        # LQ8 geht als MODE=DATA zu LoTW (dxm_export.fuer_dienst) und kommt von dort auch so zurück
+        als_data = idx.get(_schluessel(r.get("CALL"), r.get("BAND"), "DATA", r.get("QSO_DATE")), []) \
+            if mode.upper() in ("LQ8", "LQ4", "LQ2", "LQ16") else []
         for q in idx.get(_schluessel(r.get("CALL"), r.get("BAND"), mode, r.get("QSO_DATE")), []) + \
-                idx.get(_schluessel(r.get("CALL"), r.get("BAND"), r.get("MODE", ""), r.get("QSO_DATE")), []):
+                idx.get(_schluessel(r.get("CALL"), r.get("BAND"), r.get("MODE", ""), r.get("QSO_DATE")), []) + als_data:
             a, b = _minuten(r.get("TIME_ON")), _minuten(q.get("zeit"))
             if a is None or b is None or abs(a - b) <= 30:
                 r["LOTW_QSL_RCVD"] = "Y"
@@ -263,7 +267,7 @@ class LotwAuto(QObject):
             return
         c = self.cfg()
         pw = kennwort_auspacken(c.get("PW", ""))
-        call = (getattr(self.app, "my_call", "") or "").upper()
+        call = (getattr(self.app, "ham_call", "") or "").upper()
         if not pw or not call:
             self.geholt.emit(None, "Rufzeichen oder LoTW-Kennwort fehlt")
             return

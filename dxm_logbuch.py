@@ -290,14 +290,14 @@ class Logbuch(QWidget):
                 filt.append("%s %s" % (t, c.currentText()))
         if self.ohne_cb.isChecked():
             filt.append("ohne CB-Funk")
-        ich = getattr(self.app, "my_call", "") or ""
+        ich = getattr(self.app, "ham_call", "") or ""
         grid = getattr(self.app, "my_grid", "") or ""
         stat = self.stat.text()
         k = ["<html><body style='font-family:Segoe UI, Arial; font-size:8pt'>",
              "<table width='100%%' cellspacing='0' cellpadding='0'><tr>"
              "<td><span style='font-size:15pt; font-weight:bold'>Logbuch %s</span>"
              "<span style='font-size:10pt; color:#555'>&nbsp;&nbsp;Locator %s</span></td>"
-             "<td align='right' style='color:#555'>gedruckt am %s<br>WSJT-X DX Expedition</td></tr></table>"
+             "<td align='right' style='color:#555'>gedruckt am %s<br>DX Expedition</td></tr></table>"
              % (H.escape(ich), H.escape(grid), time.strftime("%d.%m.%Y %H:%M")),
              "<p style='margin:4px 0 2px 0'>%s</p>" % stat,
              "<p style='margin:0 0 6px 0; color:#555'>%s</p>" % H.escape(" · ".join(filt) if filt else "alle Einträge"),
@@ -333,7 +333,7 @@ class Logbuch(QWidget):
         drucker = QPrinter(QPrinter.HighResolution)
         drucker.setPageLayout(QPageLayout(QPageSize(QPageSize.A4), QPageLayout.Landscape,
                                           QMarginsF(12, 12, 12, 12), QPageLayout.Millimeter))
-        drucker.setDocName("Logbuch %s" % (getattr(self.app, "my_call", "") or ""))
+        drucker.setDocName("Logbuch %s" % (getattr(self.app, "ham_call", "") or ""))
         html = self._druck_html()
 
         def malen(p):
@@ -343,7 +343,7 @@ class Logbuch(QWidget):
         if pdf:
             desktop = os.path.join(os.path.expanduser("~"), "Desktop")
             vorschlag = os.path.join(desktop if os.path.isdir(desktop) else os.path.expanduser("~"),
-                                     "Logbuch_%s_%s.pdf" % ((getattr(self.app, "my_call", "") or "").replace("/", "-"),
+                                     "Logbuch_%s_%s.pdf" % ((getattr(self.app, "ham_call", "") or "").replace("/", "-"),
                                                             time.strftime("%Y-%m-%d")))
             ziel, _ = QFileDialog.getSaveFileName(self, "Logbuch als PDF speichern", vorschlag, "PDF-Datei (*.pdf)")
             if not ziel:
@@ -413,7 +413,7 @@ class Logbuch(QWidget):
     def _nicht_amateurfunk(self):
         """CB-Funk (11 m) und QSOs mit einem anderen eigenen Rufzeichen als dem Amateurfunk-Rufzeichen."""
         import dxm_log
-        mein = getattr(self.app, "my_call", "") or ""
+        mein = getattr(self.app, "ham_call", "") or ""
         return [x for x in self.qsos if x["cb"] or not dxm_log.amateurfunk(x["r"], mein)]
 
     def cb_loeschen(self):
@@ -432,7 +432,7 @@ class Logbuch(QWidget):
                                                   "%s:%s" % (x["zeit"][:2], x["zeit"][2:4]), x["call"],
                                                   x["band"] or (("%.3f MHz" % x["mhz"]) if x["mhz"] else ""), x["mode"]))
         liste = "\n".join(namen[:12]) + ("\n… und %d weitere" % (len(namen) - 12) if len(namen) > 12 else "")
-        mein = getattr(self.app, "my_call", "") or ""
+        mein = getattr(self.app, "ham_call", "") or ""
         if QMessageBox.question(
                 self, "CB-QSOs löschen",
                 "Diese %d QSO(s) endgültig aus deinem Log löschen?\n\n"

@@ -1,15 +1,16 @@
-Decoder für WSJT-X DX Expedition (dxm_ft8.exe, dxm_ft8tx.exe)
-==============================================================
+Decoder und Sender für DX Expedition
+====================================
 
 Was ist das?
-  Empfang aller Betriebsarten außer FT8 erledigt der Original-Decoder jt9.exe bzw. wsprd.exe aus
+  Kleine eigene Programme, die DX Expedition für jede Aufnahme bzw. für jede Aussendung aufruft:
+    dxm_ft8.exe   FT8-Decoder aus dem WSJT-X-Quelltext (github.com/WSJTX/wsjtx, Version 3.0.2)
+    dxm_tx.exe    Sendesignale der Betriebsarten von WSJT-X
+    dxm_lq.exe    LQ8: Decoder und Sendesignal (Bibliothek lq_lib, lq8.org)
+    dxm_js8.exe   JS8: Decoder und Sendesignal (aus dem Quelltext von JS8Call)
+  Empfang aller übrigen Betriebsarten erledigt der Original-Decoder jt9.exe bzw. wsprd.exe aus
   der installierten WS- oder WSJT-X-Version (wird automatisch gesucht).
 
-  Der FT8-Decoder und der FT8-Modulator aus dem WSJT-X-Quelltext (github.com/WSJTX/wsjtx,
-  Version 3.0.2), als eigene kleine Programme. WSJT-X DX Expedition ruft sie für jede
-  15-Sekunden-Aufnahme bzw. für jede Aussendung auf.
-
-Aufruf (dxm_ft8.exe)
+FT8 (dxm_ft8.exe)
   dxm_ft8 datei.wav [RxHz] [Rufzeichen] [Tiefe 1-3] [FminHz] [FmaxHz] [AP 0/1] [DXCall] [QSO 0-5] [TxHz]
           [DXGrid] [A7Datei]
   AP, DX-Rufzeichen, QSO-Stand (wie m_QSOProgress) und Tx-Frequenz werden wie in WSJT-X an den Decoder
@@ -19,29 +20,82 @@ Aufruf (dxm_ft8.exe)
   Anfang liest und am Ende schreibt (ft8_decode_dxm.f90: geladene Daten werden nicht gelöscht).
   dxm_ft8_vorher.exe ist die vorige Fassung; das Programm nimmt sie nur, wenn die neue kein Ergebnis liefert.
 
-Was ist anders als in WSJT-X?
+  Was ist anders als in WSJT-X?
   Nur eine Stelle: WSJT-X wirft in lib/ft8/ft8b.f90 Decodes weg, die wahrscheinlich falsch sind
   (zu wenig Synchronisation und unter -25 dB, oder Contest-Formate außerhalb eines Contests).
   Dieser Decoder wirft sie nicht weg, sondern markiert sie (Reiter Stationen: False Decodes).
   Alles andere ist unverändert.
 
+LQ8 (dxm_lq.exe)
+  dxm_lq rx LQ8 datei.wav [gründlich 0/1] [FminHz] [FmaxHz] [Kerne] [Rufzeichendatei]
+      Ausgabe je Dekodierung:  0|dB|DT|Hz|0|S|G|Nachricht      am Schluss:  ENDE
+      S = 1: erst die gründliche Suche des Decoders fand die Nachricht (sonst 0), G = Güte (1.00; bei S = 1 kleiner).
+      Aus der gründlichen Suche kommen echte Signale an der Grenze, aber auch die seltenen Falschdekodierungen;
+      das Programm kennzeichnet solche Zeilen mit „?“ und prüft sie nach (Rufzeichen, Land, Locator).
+      Rufzeichendatei: bekannte Rufzeichen, eines je Zeile – damit werden gekürzte Rufzeichen (<…>) aufgelöst.
+  dxm_lq tx LQ8 "NACHRICHT" Hz ausgabe.f32
+      Ausgabe:  SENT <Nachricht, wie sie beim Empfänger ankommt>   Datei: 48 kHz, 32-Bit-Gleitkomma, Spitze 1
+  dxm_lq text LQ8 "NACHRICHT"      nur prüfen, wie die Nachricht gepackt wird (SENT …)
+  Statt LQ8 gehen auch LQ4, LQ2 und LQ16; das Programm benutzt nur LQ8.
+  Quelle: lq_lib von Luis Quesada HB9IPH, github.com/lquesada/lq_lib, Stand 03a16db vom 27.12.2026 (Version 1.0.0).
+  Die Bibliothek ist unverändert. Ergänzt ist in einer Kopie von src/transport.cpp, was das Programm je
+  Dekodierung braucht: Frequenz, Beginn, Signal-Rausch-Abstand und die Angabe S (Quelltext/lq_ergaenzung.py).
+  Der dB-Wert ist auf 2500 Hz bezogen wie bei FT8; von -20 bis +8 dB stimmt er auf 1,5 dB, darüber zeigt er
+  zu wenig an.
+
+JS8 (dxm_js8.exe)
+  dxm_js8 rx M datei.wav [Tiefe 1-3] [FminHz] [FmaxHz]
+      M = Geschwindigkeit: A Normal (15 s), B Schnell (10 s), C Turbo (6 s), E Langsam (30 s)
+      Ausgabe je Dekodierung:  0|dB|DT|Hz|0|0|Güte|RAHMEN i3      am Schluss:  ENDE
+      RAHMEN: 12 Zeichen, i3: Rahmenart (1 erster, 2 letzter Rahmen einer Nachricht, 4 Datenrahmen)
+  dxm_js8 tx M RAHMEN i3 Hz ausgabe.f32
+      Ausgabe:  SENT RAHMEN i3      Datei: 48 kHz, 32-Bit-Gleitkomma, Amplitude 1
+  Den Text zu einem Rahmen (und umgekehrt) bildet das Programm selbst: dxm_js8.py, mit dem Wörterbuch
+  js8_woerter.dat. Geprüft gegen den Originalquelltext von JS8Call: 29 890 Rahmen gebaut und 25 513 gelesen,
+  keine Abweichung.
+  Quelle: JS8Call, github.com/js8call/js8call, Stand a7ff1be vom 05.12.2025 (Version 2.3.2), Ordner lib.
+  Der Fortran-Decoder liegt dort noch, wird von JS8Call selbst aber nicht mehr gebaut.
+  Was ist anders als in JS8Call?
+  Zwei Stellen sind berichtigt (bauen/bauen_js8.py): In lib/js8/subtractjs8.f90 wurde das Filter „cw“ bei jedem
+  Aufruf neu angelegt, aber nur beim ersten Aufruf berechnet. Ab der zweiten Subtraktion rechnete der Decoder
+  mit zufälligem Speicherinhalt, die Ergebnisse schwankten von Lauf zu Lauf. Jetzt wird das Filter einmal
+  angelegt und behalten.
+  In lib/js8/syncjs8.f90 galten zwei Kandidaten mit benachbarter Frequenz auch dann als doppelt, wenn ihr
+  Zeitversatz ganz verschieden war. Bei kräftigen Signalen verdrängte so ein Scheinkandidat den richtigen.
+  Gemessen mit je 600 Läufen: nicht dekodiert vorher 23 (Schnell) und 25 (Turbo), jetzt 0.
+  Der dB-Wert ist der von JS8Call (gleiche Formel). Er liegt bei gleichem Signal unter dem von FT8.
+  js8_woerter.dat: das Wörterbuch aus jsc_map.cpp und jsc_list.cpp von JS8Call in kompakter Form
+  (bauen/jscdump.cpp schreibt es aus dem Quelltext, bauen/jsc_packen.py verdichtet es).
+
 Dateien
-  dxm_tx.exe        Sender für alle Betriebsarten (FT8, FT4, FST4, FST4W, Q65, JT65, JT9, JT4,
-                    WSPR, MSK144): genft4/gen65/genq65/... und die Wellenform wie mainwindow.cpp
-                    und Modulator.cpp. Quelltext: Quelltext/dxm_tx.f90, Bauen: bauen/resolve_tx_alle.py
-  dxm_ft8.exe       Decoder
-  dxm_ft8_vorher.exe  vorige Fassung des Decoders (Rückfall)
-  dxm_ft8tx.exe     Modulator (erzeugt das Sendesignal)
-  libfftw3f-3.dll   FFTW (schnelle Fourier-Transformation), muss neben den exe-Dateien liegen
-  Quelltext/        die eigenen bzw. geänderten Quelldateien
-  bauen/            Bau-Skripte (resolve.py / resolve_tx.py suchen die übrigen Dateien
-                    im WSJT-X-Quelltext lib/ zusammen und übersetzen mit gfortran bzw. MinGW)
+  dxm_tx.exe          Sender für FT8, FT4, FST4, FST4W, Q65, JT65, JT9, JT4, WSPR, MSK144:
+                      genft4/gen65/genq65/... und die Wellenform wie mainwindow.cpp und Modulator.cpp.
+                      Quelltext: Quelltext/dxm_tx.f90, Bauen: bauen/resolve_tx_alle.py
+  dxm_ft8.exe         FT8-Decoder
+  dxm_ft8_vorher.exe  vorige Fassung des FT8-Decoders (Rückfall)
+  dxm_ft8tx.exe       früherer FT8-Modulator
+  dxm_lq.exe          LQ8: Decoder und Sendesignal (braucht keine weiteren Dateien)
+  dxm_js8.exe         JS8: Decoder und Sendesignal (braucht libfftw3f-3.dll)
+  js8_woerter.dat     Wörterbuch für JS8-Text
+  libfftw3f-3.dll     FFTW (schnelle Fourier-Transformation), muss neben den exe-Dateien liegen
+  Lizenz-lq_lib.txt   Lizenz der LQ8-Bibliothek (MIT)
+  Quelltext/          die eigenen bzw. geänderten Quelldateien
+  bauen/              Bau-Skripte: resolve.py / resolve_tx.py suchen die übrigen Dateien im WSJT-X-Quelltext
+                      lib/ zusammen, bauen_lq.py und bauen_js8.py in lq_lib bzw. im JS8Call-Quelltext
 
 Bauen
-  1. WSJT-X 3.0.2 Quelltext holen (github.com/WSJTX/wsjtx)
-  2. In resolve.py den Pfad SRC auf dessen Ordner lib setzen
-  3. python resolve.py x86_64-w64-mingw32-gfortran build/win "-lfftw3f-3"
+  FT8:  1. WSJT-X 3.0.2 Quelltext holen (github.com/WSJTX/wsjtx)
+        2. In resolve.py den Pfad SRC auf dessen Ordner lib setzen
+        3. python resolve.py x86_64-w64-mingw32-gfortran build/win "-lfftw3f-3"
+  LQ8:  1. git clone https://github.com/lquesada/lq_lib
+        2. python bauen/bauen_lq.py <Ordner lq_lib> x86_64-w64-mingw32-g++-posix build/win
+  JS8:  1. git clone https://github.com/js8call/js8call
+        2. python bauen/bauen_js8.py <js8call>/lib x86_64-w64-mingw32-gfortran build/win
+                 "-L<Ordner mit libfftw3f-3.dll.a> -lfftw3f-3 -static"
+  Unter Linux mit g++ bzw. gfortran statt der MinGW-Übersetzer (für Tests ohne Windows).
 
 Lizenz
-  WSJT-X und FFTW stehen unter der GNU General Public License (GPL v3 bzw. v2+).
-  Diese Programme sind davon abgeleitet und stehen ebenfalls unter der GPL v3.
+  WSJT-X, JS8Call und FFTW stehen unter der GNU General Public License (GPL v3 bzw. v2+).
+  dxm_ft8, dxm_tx und dxm_js8 sind davon abgeleitet und stehen ebenfalls unter der GPL v3.
+  lq_lib steht unter der MIT-Lizenz (Copyright (c) 2026 Luis Quesada, HB9IPH; Text in Lizenz-lq_lib.txt).
+  dxm_lq.cpp und lq_ergaenzung.py gehören zu DX Expedition (GPL v3).

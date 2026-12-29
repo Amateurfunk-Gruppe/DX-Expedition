@@ -7,7 +7,7 @@ Quellen (abschaltbar, eigene ergänzbar):
   - beliebige weitere ICS-Adressen und ICS-Dateien vom PC
 
 Abgefragt wird höchstens alle 12 Stunden (die Seiten werden von Hand gepflegt, öfter bringt nichts).
-Das Ergebnis liegt in %LOCALAPPDATA%\\WSJT-X DX Expedition\\DX-Kalender.json und ist beim
+Das Ergebnis liegt in %LOCALAPPDATA%\\DX Expedition\\DX-Kalender.json und ist beim
 nächsten Start sofort da, auch ohne Internet.
 
 Laufende Expeditionen (heute zwischen Beginn und Ende, je ein Tag Spielraum) kommen automatisch
@@ -18,6 +18,7 @@ import datetime
 import html
 import json
 import os
+import dxm_ordner
 import re
 import threading
 import time
@@ -25,10 +26,10 @@ import urllib.request
 
 from PyQt5.QtCore import QObject, QTimer, pyqtSignal
 
-ORDNER = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.local/share"), "WSJT-X DX Expedition")
+ORDNER = dxm_ordner.daten_ordner()
 CACHE = os.path.join(ORDNER, "DX-Kalender.json")
 ABSTAND = 12 * 3600                  # höchstens alle 12 Stunden abfragen
-UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) WSJT-X-DX-Expedition/1.3"
+UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) DX-Expedition/1.3"
 
 QUELLEN = [
     {"name": "NG3K", "url": "https://www.ng3k.com/misc/adxo.html", "art": "ng3k", "on": True},

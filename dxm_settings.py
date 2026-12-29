@@ -74,6 +74,22 @@ class EinstellungenDialog(QDialog):
         self._schrift_einrichten()
         self._kontest_einrichten()
         self._netz_einrichten()
+        # zweites Rufzeichen für CB-Funk: Haken unter „My Call“, erst dann kommt das Feld dazu (dxm_rufzeichen)
+        self.cb_an = QCheckBox("CB-Funk")
+        self.cb_an.setToolTip("Haken setzen, um ein zweites Rufzeichen für CB-Funk einzutragen.\n"
+                              "Das Programm wechselt dann nach der Frequenz: 25 bis 28 MHz CB-Funk, sonst Amateurfunk.")
+        self.cb_ruf = QLineEdit(app.E.m.get("CBRuf", "") or "")
+        self.cb_ruf.setMaxLength(11)
+        self.cb_ruf.setToolTip("Rufzeichen für CB-Funk. Es gilt von 25 bis 28 MHz, dort wird nie mit dem\n"
+                               "Amateurfunk-Rufzeichen gesendet. Leer: nur Empfang.")
+        self.cb_text = QLabel("CB-Rufzeichen:")
+        self.formLayout_3.addRow("", self.cb_an)
+        self.formLayout_3.addRow(self.cb_text, self.cb_ruf)
+        self.cb_an.toggled.connect(self.cb_text.setVisible)
+        self.cb_an.toggled.connect(self.cb_ruf.setVisible)
+        self.cb_an.setChecked(bool(app.E.m.get("CBAn", False)))
+        self.cb_text.setVisible(self.cb_an.isChecked())
+        self.cb_ruf.setVisible(self.cb_an.isChecked())
         self._adif_einrichten()
         # Reiter mit den Einstellungen der ersten Version (nur eigene Einstellungen, nicht WS.ini)
         import dxm_extra_einst
@@ -209,7 +225,7 @@ class EinstellungenDialog(QDialog):
             if nr == dxm_kontest.HOUND:
                 b.setToolTip("Hound-Betrieb: Knopf „H“ im Hauptfenster.")
             elif nr not in dxm_kontest.UNTERSTUETZT:
-                b.setToolTip("Gibt es in WSJT-X DX Expedition noch nicht.")
+                b.setToolTip("Gibt es in DX Expedition noch nicht.")
         self._kontest_aus()
         gb = getattr(self, "gbSpecialOpActivity", None)
         if gb is not None:
@@ -505,7 +521,7 @@ class EinstellungenDialog(QDialog):
             import dxm_frequenzen
             from version import VERSION
             self.freq_tabelle = dxm_frequenzen.FrequenzTabelle(
-                tv, dxm_frequenzen.aktiv(), self.app.E.m.get("FreqOrdner", ""), "WSJT-X DX Expedition " + VERSION)
+                tv, dxm_frequenzen.aktiv(), self.app.E.m.get("FreqOrdner", ""), "DX Expedition " + VERSION)
         sv = getattr(self, "stations_table_view", None)
         if isinstance(sv, QTableView):
             sm = QStandardItemModel(self)
@@ -628,6 +644,8 @@ class EinstellungenDialog(QDialog):
 
     def accept(self):
         c = self.c
+        from dxm_rufzeichen import saeubern
+        self.app.E.m["CBAn"], self.app.E.m["CBRuf"] = self.cb_an.isChecked(), saeubern(self.cb_ruf.text())
         for name, (key, meth) in self.map.items():
             v = self._get(name, meth)
             if v is not None:

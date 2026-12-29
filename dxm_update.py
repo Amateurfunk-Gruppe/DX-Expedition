@@ -3,7 +3,7 @@
 
 Beim Start (einige Sekunden später, im Hintergrund) wird bei GitHub
 nachgesehen, welche Version dort liegt (version.py im Repository
-Amateurfunk-Gruppe/WSJT-X-DX-Expedition). Ist sie NEUER als die eigene,
+Amateurfunk-Gruppe/DX-Expedition). Ist sie NEUER als die eigene,
 kommt ein Fenster mit den Änderungen und dem Knopf
 „Jetzt aktualisieren und neu starten“.
 
@@ -38,10 +38,25 @@ from PyQt5.QtWidgets import (QDialog, QHBoxLayout, QLabel, QMessageBox, QProgres
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 KONTO = "Amateurfunk-Gruppe"
-REPO = "WSJT-X-DX-Expedition"
+# Das Projekt hieß bei GitHub bis zur Umbenennung des Programms „WSJT-X-DX-Expedition“. Gefragt wird zuerst unter
+# dem neuen Namen; gibt es ihn (noch) nicht, unter dem alten. So klappt das Update vor und nach der Umbenennung dort.
+REPO_NAMEN = ("DX-Expedition", "WSJT-X-DX-Expedition")
+REPO = REPO_NAMEN[-1]               # bis zur ersten Abfrage: der Name, der heute gilt (GitHub leitet später von ihm weiter)
 API = "https://api.github.com/repos/%s/%s" % (KONTO, REPO)
 RAW = "https://raw.githubusercontent.com/%s/%s" % (KONTO, REPO)
-AGENT = {"User-Agent": "WSJT-X-DX-Expedition-Updater"}
+AGENT = {"User-Agent": "DX-Expedition-Updater"}
+
+
+def _projekt(name):
+    """Stellt alle Adressen auf diesen Projektnamen."""
+    global REPO, API, RAW
+    REPO = name
+    API = "https://api.github.com/repos/%s/%s" % (KONTO, REPO)
+    RAW = "https://raw.githubusercontent.com/%s/%s" % (KONTO, REPO)
+
+
+class NichtGefunden(RuntimeError):
+    """GitHub kennt die Adresse nicht (z. B. das Projekt unter diesem Namen)."""
 
 
 def _holen(url, roh=False, zeit=15):
@@ -53,6 +68,8 @@ def _holen(url, roh=False, zeit=15):
     except urllib.error.HTTPError as e:
         if e.code in (403, 429):
             raise RuntimeError("GitHub bremst gerade (zu viele Anfragen). Später noch einmal.")
+        if e.code == 404:
+            raise NichtGefunden("GitHub antwortet mit Fehler 404")
         raise RuntimeError("GitHub antwortet mit Fehler %d" % e.code)
     except (urllib.error.URLError, OSError, ssl.SSLError):
         raise RuntimeError("Keine Verbindung zu GitHub (kein Internet?)")
@@ -103,7 +120,15 @@ def _eigene_version():
 def pruefen():
     """Fragt GitHub. Ergebnis: dict mit version, commit, dateien (Pfad → sha), aenderungen – oder None."""
     hier = _eigene_version()
-    c = _holen(API + "/commits/HEAD", zeit=10)
+    c = None
+    for name in REPO_NAMEN:
+        _projekt(name)
+        try:
+            c = _holen(API + "/commits/HEAD", zeit=10)
+            break
+        except NichtGefunden:
+            if name == REPO_NAMEN[-1]:
+                raise
     commit = c["sha"]
     text = _holen("%s/%s/version.py" % (RAW, commit), roh=True).decode("utf-8", "replace")
     dort = version_aus_text(text)

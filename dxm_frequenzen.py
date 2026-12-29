@@ -20,8 +20,9 @@ HIER = os.path.dirname(os.path.abspath(__file__))
 
 REGIONEN = ["ALL", "R1", "R2", "R3"]
 REGION_TEXT = {"ALL": "Alle", "R1": "Region 1", "R2": "Region 2", "R3": "Region 3"}
-# Betriebsarten wie WSJT-X (Modes::Mode), dazu FT2
-MODI = ["ALL", "FT8", "FT4", "FT2", "MSK144", "Q65", "JT65", "JT9", "JT4", "FST4", "FST4W", "WSPR", "Echo", "FreqCal"]
+# Betriebsarten wie WSJT-X (Modes::Mode), dazu FT2, LQ8 und JS8
+MODI = ["ALL", "FT8", "FT4", "FT2", "LQ8", "JS8", "MSK144", "Q65", "JT65", "JT9", "JT4", "FST4", "FST4W", "WSPR", "Echo",
+        "FreqCal"]
 # Namen in .qrg.json (WSJT-X IARURegions::name, Modes::name)
 REGION_JSON = {"ALL": "All", "R1": "Region 1", "R2": "Region 2", "R3": "Region 3"}
 QRG_MAGIC = 0xADBCCBDB
@@ -71,6 +72,17 @@ def bereinigen(roh):
         if e["f"] > 0 and e["region"] in REGIONEN:
             aus.append(e)
     return aus
+
+
+def ergaenzen(liste, modi):
+    """Gespeicherte (selbst geänderte) Liste um die Standardfrequenzen der genannten Betriebsarten erweitern,
+    soweit die Liste zu einer Betriebsart noch gar nichts enthält."""
+    liste = list(liste or [])
+    vorhanden = set(x.get("mode") for x in liste if isinstance(x, dict))
+    for e in standard():
+        if e["mode"] in modi and e["mode"] not in vorhanden:
+            liste.append(e)
+    return liste
 
 
 def setzen(liste, region="ALL"):

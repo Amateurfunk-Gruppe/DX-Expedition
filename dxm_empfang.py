@@ -1,9 +1,13 @@
 """
-WSJT-X DX Expedition – eigener Empfang (Schritt 1 der eigenständigen WSJT-X)
+DX Expedition – eigener Empfang (Schritt 1 des eigenständigen Programms)
 
 Liest den Ton direkt von der Soundkarte des Funkgeräts (Windows, nur Python-Bordmittel über
 winmm/ctypes – keine Zusatzpakete), teilt ihn in die 15-Sekunden-Perioden von FT8 auf
 und lässt jede Periode vom Decoder (decoder/dxm_ft8.exe, aus dem WSJT-X-Quelltext) auswerten.
+
+FT8, LQ8 und JS8 laufen im selben 15-Sekunden-Takt: Neben der eingestellten Betriebsart lassen sich die beiden
+anderen „mitlesen“ – dieselbe Aufnahme geht dann gleichzeitig an alle Decoder (jeder mit eigener Datei). JS8 wird
+dabei in allen vier Geschwindigkeiten dekodiert, jede in ihrem eigenen Takt (15, 10, 6 und 30 Sekunden).
 
 Zum Testen ohne Soundkarte: Umgebungsvariable DXM_TESTAUDIO auf einen Ordner mit
 15-Sekunden-WAV-Dateien (12 kHz, mono, 16 Bit) setzen. Sie werden im UTC-Takt abgespielt.
@@ -255,7 +259,10 @@ class Empfaenger:
         self.lock = threading.Lock()
         self.einst = {"aktiv": False, "geraet": "", "tiefe": 3, "dial": 28074000, "rx_df": 1500, "tx_df": 1500,
                       "call": "", "grid": "", "fmin": 200, "fmax": 4000,
-                      "mode": "FT8", "periode": 15.0, "sub": 0, "dx_call": "", "dx_grid": ""}
+                      "mode": "FT8", "periode": 15.0, "sub": 0, "dx_call": "", "dx_grid": "", "mitlesen": []}
+        self._lokal = threading.local()     # je Decoder-Lauf: gehört er zur eingestellten Betriebsart?
+        self._dekodiert = {}                # Periodenlänge → (Periode, schon dekodierte Betriebsarten)
+        self._lq_rufe = {}                  # in LQ8 gehörte Rufzeichen (für die Auflösung von <Hash>-Angaben)
         self.quelle = None
         self.thread = None
         self.laeuft = False
@@ -313,6 +320,8 @@ class Empfaenger:
                         pass
             if isinstance(neu.get("mtd_param"), dict):
                 self.einst["mtd_param"] = dict(neu["mtd_param"])
+            if "mitlesen" in neu:
+                self.einst["mitlesen"] = [str(m) for m in (neu["mitlesen"] or []) if str(m) in dxm_modi.GLEICHER_TAKT]
             if self.einst.get("mtd") and not alt.get("mtd"):     # neu eingeschaltet: gleich wieder versuchen
                 self._mtd_pause_bis = 0
                 self._mtd_fehlt_gemeldet = False
@@ -420,17 +429,54 @@ class Empfaenger:
                                           "clip": self.uebersteuert})
                 except RuntimeError:          # Programm wird gerade beendet
                     return
-            # Periode decodieren (Länge und Zeitpunkt je Betriebsart, siehe dxm_modi)
-            mode, plen = self.einst.get("mode", "FT8"), float(self.einst.get("periode", 15) or 15)
-            periode = int(jetzt // plen)
-            schluessel = (mode, plen, periode)
-            if (jetzt - periode * plen >= dxm_modi.decode_nach(mode, plen) and self.letzte_periode != schluessel
-                    and self.t_start is not None):
-                self.letzte_periode = schluessel
+            # Periode decodieren (Länge und Zeitpunkt je Betriebsart, siehe dxm_modi) – die eingestellte Betriebsart
+            # und, was mitgelesen wird; jede Betriebsart je Periode genau einmal
+            haupt = (self.einst.get("mode", "FT8"), float(self.einst.get("periode", 15) or 15))
+            for plen, modi in self.auftraege():
+                if self.t_start is None:
+                    break
+                periode = int(jetzt // plen)
+                if jetzt - periode * plen < dxm_modi.decode_nach(modi[0], plen):
+                    continue
+                war = self._dekodiert.get(plen)
+                fertig = war[1] if war and war[0] == periode else set()
+                offen = [m for m in modi if m not in fertig]
+                if not offen:
+                    continue
+                self._dekodiert[plen] = (periode, fertig | set(offen))
+                self.letzte_periode = (haupt[0], haupt[1], periode)
                 stueck = self.periode_holen(periode * plen, plen)
-                if stueck is not None:
-                    threading.Thread(target=self.decodieren, args=(periode * plen, stueck, mode, plen),
-                                     daemon=True).start()
+                if stueck is None:
+                    continue
+                for mode in offen:
+                    threading.Thread(target=self.decodieren,
+                                     args=(periode * plen, stueck, mode, plen, (mode, plen) == haupt), daemon=True).start()
+
+    def auftraege(self):
+        """[(Periodenlänge, [Betriebsarten])]: die eingestellte Betriebsart, dazu – im Takt von FT8, LQ8 und JS8 – was
+        mitgelesen wird. JS8 immer in allen vier Geschwindigkeiten (wie JS8Call), jede in ihrem eigenen Takt."""
+        e = self.einst
+        mode, plen = e.get("mode", "FT8"), float(e.get("periode", 15) or 15)
+        gruppen = {plen: [mode]}
+        if mode in dxm_modi.GLEICHER_TAKT:
+            dabei = [mode] + [m for m in (e.get("mitlesen") or []) if m != mode]
+            for m in dabei:
+                if m == "JS8":
+                    import dxm_js8
+                    for p in dxm_js8.PERIODEN:
+                        if m not in gruppen.setdefault(p, []):
+                            gruppen[p].append(m)
+                elif m not in gruppen.setdefault(15.0, []):
+                    gruppen[15.0].append(m)
+        return list(gruppen.items())
+
+    def _abschluss(self, t0, n):
+        """Ein Decoder ist fertig. Zähler, „fertig“ und Status nur für die eingestellte Betriebsart – darauf wartet
+        der QSO-Ablauf; was nur mitgelesen wird, meldet seine Zeilen und sonst nichts."""
+        if getattr(self._lokal, "haupt", True):
+            self.decodes_letzte = n
+            self.melden("fertig", {"t0": t0})      # alle Dekodierungen dieser Periode sind gemeldet
+            self.status_melden()
 
     def periode_holen(self, t0, plen=PERIODE):
         """Die Abtastungen ab Periodenbeginn t0 (fehlende Stellen bleiben 0)."""
@@ -447,15 +493,21 @@ class Empfaenger:
         out[q0 - von:q1 - von] = self.ton[q0:q1]
         return out
 
-    def decodieren(self, t0, stueck, mode="FT8", plen=PERIODE):
+    def decodieren(self, t0, stueck, mode="FT8", plen=PERIODE, haupt=True):
+        self._lokal.haupt = haupt
+        if mode == "LQ8":
+            return self.decodieren_lq(t0, stueck, mode, plen)
+        if mode == "JS8":
+            return self.decodieren_js8(t0, stueck, plen)
         if mode != "FT8":
             return self.decodieren_jt9(t0, stueck, mode, plen)
         if self.einst.get("mtd") and self.decodieren_mtd(t0, stueck):
             return
         exe = self.decoder_exe()
         if not os.path.isfile(exe):
-            self.fehler = "Decoder fehlt (Ordner „decoder“)"
-            self.status_melden()
+            if haupt:
+                self.fehler = "Decoder fehlt (Ordner „decoder“)"
+                self.status_melden()
             return
         e = dict(self.einst)
         ordner = os.path.join(tempfile.gettempdir(), "dxm_empfang")
@@ -527,9 +579,7 @@ class Empfaenger:
                 self.melden("eigen_decode", d)
             else:
                 self.melden("eigen_falsch", d)
-        self.decodes_letzte = n
-        self.melden("fertig", {"t0": t0})      # alle Dekodierungen dieser Periode sind gemeldet
-        self.status_melden()
+        self._abschluss(t0, n)
 
     def decodieren_mtd(self, t0, stueck):
         """FT8 mit dem Mehrkern-Decoder aus WS/WSJT-X (jt9 -8 -M, Menü Decode → Use multithreaded FT8 decoder).
@@ -594,9 +644,7 @@ class Empfaenger:
                  "nsync": 0, "art": 0, "low_confidence": bool(unsicher), "decoder": "MTD"}
             n += 1
             self.melden("eigen_decode", d)
-        self.decodes_letzte = n
-        self.melden("fertig", {"t0": t0})      # alle Dekodierungen dieser Periode sind gemeldet
-        self.status_melden()
+        self._abschluss(t0, n)
         return True
 
     def decodieren_jt9(self, t0, stueck, mode, plen):
@@ -650,6 +698,152 @@ class Empfaenger:
             self.melden("eigen_decode", d)
         if r.returncode not in (0, None) and not zeilen:
             self.log("jt9 (%s) meldet %s: %s" % (mode, r.returncode, (r.stderr or r.stdout)[-300:].strip()))
-        self.decodes_letzte = n
-        self.melden("fertig", {"t0": t0})      # alle Dekodierungen dieser Periode sind gemeldet
-        self.status_melden()
+        self._abschluss(t0, n)
+
+    # ----- LQ8 und JS8: eigene Decoder (decoder/dxm_lq.exe, decoder/dxm_js8.exe) -----
+    def _wav_schreiben(self, ordner_name, t0, stueck):
+        ordner = os.path.join(tempfile.gettempdir(), ordner_name)
+        os.makedirs(ordner, exist_ok=True)
+        pfad = os.path.join(ordner, time.strftime("%y%m%d_%H%M%S", time.gmtime(t0)) + ".wav")
+        with wave.open(pfad, "wb") as wf:
+            wf.setnchannels(1); wf.setsampwidth(2); wf.setframerate(RATE)
+            wf.writeframes(stueck.tobytes())
+        return ordner, pfad
+
+    def _decoder_lauf(self, args, pfad, name, plen):
+        """Decoder starten; Ausgabe (Text) oder None. Die Aufnahme wird danach gelöscht."""
+        try:
+            r = subprocess.run(args, capture_output=True, text=True, timeout=max(25, plen), encoding="latin-1",
+                               creationflags=0x08000000 if os.name == "nt" else 0)
+        except (OSError, subprocess.TimeoutExpired) as ex:
+            self.log("Decoder-Fehler (%s): %s" % (name, ex))
+            return None
+        finally:
+            try:
+                os.remove(pfad)
+            except OSError:
+                pass
+        if "ENDE" not in r.stdout:
+            self.log("Decoder %s ohne Ergebnis (Code %s): %s" % (name, r.returncode, (r.stderr or r.stdout)[-200:].strip()))
+            return None
+        return r.stdout
+
+    def _fehlt(self, mode, was):
+        """Decoder nicht da: einmal ins Protokoll; als Fehler in der Statuszeile nur für die eingestellte Betriebsart."""
+        merk = self.__dict__.setdefault("_fehlt_gemeldet", set())
+        if mode not in merk:
+            merk.add(mode)
+            self.log("Decoder für %s fehlt: %s im Ordner „decoder“ nicht gefunden" % (mode, was))
+        if getattr(self._lokal, "haupt", True):
+            self.fehler = "Decoder für %s fehlt (Ordner „decoder“)" % mode
+            self.status_melden()
+
+    _RUF_RE = None
+
+    def lq_rufe_merken(self, text):
+        """Rufzeichen aus einer Nachricht für die Auflösung von <Hash>-Angaben behalten (höchstens 3000, die neuesten)."""
+        import re
+        if Empfaenger._RUF_RE is None:
+            Empfaenger._RUF_RE = re.compile(r"^[A-Z0-9/]{3,13}$")
+        jetzt = time.time()
+        for w in str(text or "").upper().replace("<", " ").replace(">", " ").split():
+            if Empfaenger._RUF_RE.match(w) and any(c.isdigit() for c in w) and any(c.isalpha() for c in w) \
+                    and not (len(w) == 4 and w[:2].isalpha() and w[2:].isdigit()):          # kein Locator
+                self._lq_rufe[w] = jetzt
+        if len(self._lq_rufe) > 3000:
+            for k, _t in sorted(self._lq_rufe.items(), key=lambda x: x[1])[:len(self._lq_rufe) - 2500]:
+                self._lq_rufe.pop(k, None)
+
+    def decodieren_lq(self, t0, stueck, mode, plen):
+        """LQ8: Decoder aus der Bibliothek lq_lib. Kennt er die Rufzeichen (eigenes, Gegenstation, schon Gehörte),
+        zeigt er sie auch dort im Klartext, wo die Nachricht nur einen Hash trägt."""
+        exe = dxm_modi.lq_exe()
+        if not exe:
+            return self._fehlt(mode, "dxm_lq")
+        e = dict(self.einst)
+        ordner, pfad = self._wav_schreiben("dxm_lq", t0, stueck)
+        self.lq_rufe_merken("%s %s" % (e.get("call") or "", e.get("dx_call") or ""))
+        rufdatei = os.path.join(ordner, "rufzeichen_%d.txt" % threading.get_ident())
+        try:
+            with open(rufdatei, "w", encoding="ascii", errors="ignore") as f:
+                f.write("\n".join(sorted(self._lq_rufe)) + "\n")
+        except OSError:
+            rufdatei = ""
+        args = [exe, "rx", mode, pfad, "1" if int(e.get("tiefe", 3) or 3) >= 2 else "0", str(int(e.get("fmin", 200))),
+                str(int(e.get("fmax", 4000))), "0"] + ([rufdatei] if rufdatei else [])
+        aus = self._decoder_lauf(args, pfad, "dxm_lq", plen)
+        if rufdatei:
+            try:
+                os.remove(rufdatei)
+            except OSError:
+                pass
+        if aus is None:
+            return
+        t_ms = int((t0 % 86400) * 1000)
+        n = 0
+        for zeile in aus.splitlines():
+            teile = zeile.split("|", 7)
+            if len(teile) != 8 or not teile[0].isdigit():
+                continue
+            try:
+                snr_roh, dt, df = float(teile[1]), float(teile[2]), int(teile[3])
+                osd, guete = teile[5].strip() == "1", float(teile[6])
+            except ValueError:
+                continue
+            msg = teile[7].strip()
+            if not msg or msg.startswith("["):              # „[RESERVED]“ und Ähnliches: keine Nachricht
+                continue
+            if not osd:
+                self.lq_rufe_merken(msg)
+            # osd: Erst die gründliche Suche fand die Nachricht. Echte Signale an der Grenze kommen so herein – aber auch
+            # alle beobachteten Falschdekodierungen (auf 456 Aufnahmen mit FT8-Betrieb 7, sonst keine). Solche Zeilen
+            # sind als unsicher gekennzeichnet („?“); das Hauptfenster prüft sie nach (dxmonitor._lq_zweifelhaft).
+            d = {"ts": int(t0 * 1000), "snr": max(-30, int(round(snr_roh))), "snr_roh": snr_roh, "dt": round(dt, 2),
+                 "dt_roh": dt, "df": df, "mode": mode, "mode_zeichen": "~", "msg": msg, "new": True, "dial": e["dial"],
+                 "id": "DXE", "t_ms": t_ms, "ap": 0, "q": guete, "nsync": 0, "art": 0, "low_confidence": osd, "osd": osd}
+            n += 1
+            self.melden("eigen_decode", d)
+        self._abschluss(t0, n)
+
+    def decodieren_js8(self, t0, stueck, plen):
+        """JS8: Decoder aus dem JS8Call-Quelltext; je Sendung ein Rahmen (12 Zeichen + Rahmenart). Der Text dazu
+        entsteht hier, mehrteilige Nachrichten setzt das Hauptfenster je Frequenz zusammen."""
+        import dxm_js8
+        exe = dxm_modi.js8_exe()
+        if not exe:
+            return self._fehlt("JS8", "dxm_js8")
+        e = dict(self.einst)
+        tempo = dxm_js8.tempo(plen)
+        _ordner, pfad = self._wav_schreiben("dxm_js8_%s" % tempo["m"], t0, stueck)
+        # Tiefe höchstens 2 (wie JS8Call heute): die dritte Stufe bringt kaum mehr, aber mehr Falschdekodierungen
+        args = [exe, "rx", tempo["m"], pfad, str(max(1, min(2, int(e.get("tiefe", 2) or 2)))), str(int(e.get("fmin", 200))),
+                str(int(e.get("fmax", 4000)))]
+        aus = self._decoder_lauf(args, pfad, "dxm_js8", plen)
+        if aus is None:
+            return
+        t_ms = int((t0 % 86400) * 1000)
+        n = 0
+        for zeile in aus.splitlines():
+            teile = zeile.split("|", 7)
+            if len(teile) != 8 or not teile[0].isdigit():
+                continue
+            try:
+                snr, dt, df, guete = int(float(teile[1])), float(teile[2]), int(teile[3]), float(teile[6])
+                rahmen, bits = teile[7][:12], int(teile[7][13:14])
+            except (ValueError, IndexError):
+                continue
+            if not dxm_js8.gueltiger_rahmen(rahmen):
+                continue
+            inhalt = dxm_js8.lesen(rahmen, bits)
+            if inhalt["art"] == dxm_js8.UNBEKANNT:
+                continue                                    # Bitmuster ohne Sinn: nicht anzeigen
+            d = {"ts": int(t0 * 1000), "snr": snr, "snr_roh": float(snr), "dt": round(dt, 2), "dt_roh": dt, "df": df,
+                 "mode": "JS8", "mode_zeichen": "~", "msg": inhalt["text"].strip(), "new": True, "dial": e["dial"],
+                 "id": "DXE", "t_ms": t_ms, "ap": 0, "q": guete, "nsync": 0, "art": 0, "low_confidence": guete < 0.17,
+                 "tempo": float(plen), "js8": {"rahmen": rahmen, "bits": bits, "art": inhalt["art"], "text": inhalt["text"],
+                                               "ruf": inhalt["ruf"], "zusatz": inhalt["zusatz"],
+                                               "gerichtet": inhalt["gerichtet"],
+                                               "heartbeat": inhalt["heartbeat"], "cq": inhalt["cq"]}}
+            n += 1
+            self.melden("eigen_decode", d)
+        self._abschluss(t0, n)

@@ -2269,7 +2269,7 @@ class WasserfallNeu(QWidget):
             return
         was = self._gezeigt()                # das Bild, das hier gerade zu sehen ist
         bild = self.ton if was == "ton" else self.band
-        titel = _t("Wasserfall – WSJT-X DX Expedition") if was == "ton" else _t("Band-Spektrum – WSJT-X DX Expedition")
+        titel = _t("Wasserfall – DX Expedition") if was == "ton" else _t("Band-Spektrum – DX Expedition")
         fen = GrossFenster(self.app, titel)
         fen.zu.connect(self.gross_zurueck)
         self.stapel.removeWidget(bild)

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Fenster „Über WSJT-X DX Expedition“: Version, was alles drin ist (nach Bereichen) und alle Änderungen."""
+"""Fenster „Über DX Expedition“: Version, was alles drin ist (nach Bereichen) und alle Änderungen."""
 import html
 import os
 import re
@@ -32,6 +32,8 @@ FUNKTIONEN = [
         "Wasserfall wie WSJT-X: Balken, Freq, 30 Paletten und eigene, Abflachen, Referenzspektrum, Breite bis 3000 Hz",
         "FT8-Mehrkern-Decoder wie WS (jt9 aus WS/WSJT-X ab 3.0): Menü Decode → Use multithreaded FT8 decoder, Einstellungen unter Decode → Parameters",
         "Alle Betriebsarten von WSJT-X: FT8, FT4, FT2, MSK144, Q65, JT65, JT9, JT4, FST4, FST4W, WSPR",
+        "LQ8 (lq8.org) mit QSO-Ablauf in vier Schritten und JS8 (wie JS8Call) mit freiem Text: Empfang und Senden mit eigenen Programmen aus den offenen Quelltexten",
+        "Mitlesen: FT8, LQ8 und JS8 gleichzeitig dekodieren (Menü Modus), Spalte „Mode“ in Bandaktivität und Rx-Frequenz, Doppelklick wechselt in die Betriebsart der Zeile",
         "FT8 mit eigenem Decoder aus dem WSJT-X-Quelltext, die übrigen mit dem Original-Decoder jt9 / wsprd der WS- bzw. WSJT-X-Installation",
         "Sendesignale aller Betriebsarten wie WSJT-X (dxm_tx), Periode und Untermodus wählbar, Standardfrequenzen je Band",
         "Funkgerät-Steuerung über CAT (Hamlib, wie WS)",
@@ -139,6 +141,7 @@ FUNKTIONEN = [
         "Einstellungen → DX Expedition: Sprache, DX-Ton, Uhrzeit, Darstellung (Archiv, 73-Logbuch, Bandwechsel, Info-Fenster)",
         "Eigene Einstellungen in DX-Expedition.json – deine WS.ini bleibt unverändert",
         "Fortlaufende Versionsnummer; Hilfe → Über mit allen Funktionen, Änderungen und rechtlichen Hinweisen",
+        "Hilfe → Fehlerbericht erstellen: Beschreibung, Einstellungen, Protokoll und Bilder der Fenster in einer ZIP-Datei auf dem Desktop – ohne Kennwörter und Schlüssel",
     ]),
 ]
 
@@ -211,13 +214,16 @@ def aenderungen_html():
 
 RECHTLICHES = [
     ("Lizenz", [
-        "WSJT-X DX Expedition ist freie Software. Sie enthält Teile aus dem Quelltext von WSJT-X "
+        "DX Expedition ist freie Software. Sie enthält Teile aus dem Quelltext von WSJT-X "
         "(Copyright © Joe Taylor K1JT, Steve Franke K9AN, Bill Somerville G4WJS und weitere Autoren) "
         "und steht deshalb wie WSJT-X unter der GNU General Public License, Version 3 (GPL v3).",
         "Du darfst das Programm nutzen, weitergeben und verändern. Wer es weitergibt, muss den Quelltext "
         "mitgeben oder zugänglich machen und die GPL v3 beilegen. Volltext: https://www.gnu.org/licenses/gpl-3.0.html",
         "Dies ist kein offizielles Produkt des WSJT-X-Entwicklerteams und wird von ihm nicht unterstützt. "
         "Fragen und Fehler bitte nicht an die WSJT-X-Gruppe richten.",
+        "Bis Version 1.3.165 hieß das Programm „WSJT-X DX Expedition“.",
+        "LQ8: Bibliothek lq_lib von Luis Quesada HB9IPH (MIT-Lizenz, Text im Ordner decoder: Lizenz-lq_lib.txt). "
+        "JS8: Decoder und Nachrichtenformat aus dem Quelltext von JS8Call (Jordan Sherer KN4CRD und weitere Autoren, GPL v3).",
     ]),
     ("Keine Gewährleistung", [
         "Das Programm wird ohne jede Gewährleistung bereitgestellt, soweit gesetzlich zulässig "
@@ -249,6 +255,8 @@ RECHTLICHES = [
         "Logbuch, Einstellungen und empfangene Meldungen bleiben auf deinem Rechner. Übertragen wird nur, "
         "was du einschaltest: PSK Reporter, Uploads, Zeitabgleich mit einem Zeitserver, Karten aus dem Internet.",
         "Der QRZ-API-Schlüssel wird mit Windows (DPAPI) verschlüsselt gespeichert und nur an QRZ.com geschickt.",
+        "Der Fehlerbericht (Hilfe → Fehlerbericht erstellen) wird nur als Datei auf deinem Rechner angelegt und nicht verschickt. "
+        "Kennwörter, Schlüssel, der Name deines Windows-Kontos und das Logbuch stehen nicht darin.",
         "Rufzeichen anderer Stationen stammen aus öffentlichen Aussendungen. Beim Veröffentlichen von "
         "Bildschirmfotos trotzdem mit Bedacht vorgehen.",
     ]),
@@ -282,18 +290,18 @@ QScrollBar::add-line, QScrollBar::sub-line { height:0; }
 
 
 class UeberFenster(QDialog):
-    def __init__(self, eltern=None):
+    def __init__(self, eltern=None, seite=0):
         super().__init__(eltern)
-        self.setWindowTitle("Über WSJT-X DX Expedition")
+        self.setWindowTitle("Über DX Expedition")
         self.resize(940, 680)
         self.setStyleSheet(STIL)
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 10)
-        kopf = QLabel("<span style='font-size:19pt; font-weight:bold; color:#ffffff'>WSJT-X DX Expedition</span>"
+        kopf = QLabel("<span style='font-size:19pt; font-weight:bold; color:#ffffff'>DX Expedition</span>"
                       "&nbsp;&nbsp;<span style='font-size:19pt; font-weight:bold; color:#39ff14'>v%s</span><br>"
                       "<span style='font-size:10pt; color:#facc15'>Stand %s</span>"
                       "<span style='font-size:10pt; color:#9ca3af'> &nbsp;·&nbsp; by DN9REH &nbsp;·&nbsp; "
-                      "FT8-Betrieb mit Karte, Alarm und Logbuch</span>" % (VERSION, STAND))
+                      "basiert auf WSJT-X &nbsp;·&nbsp; FT8-Betrieb mit Karte, Alarm und Logbuch</span>" % (VERSION, STAND))
         kopf.setObjectName("kopf")
         kopf.setTextFormat(Qt.RichText)
         v.addWidget(kopf)
@@ -314,6 +322,9 @@ class UeberFenster(QDialog):
         recht = QTextBrowser()
         recht.setHtml(rechtliches_html())
         tabs.addTab(recht, "Rechtliches")
+        if isinstance(seite, int) and not isinstance(seite, bool) and 0 <= seite < tabs.count():
+            tabs.setCurrentIndex(seite)                  # 0 Was ist drin, 1 Änderungen je Version, 2 Rechtliches
+        self.reiter = tabs
         unten = QVBoxLayout()
         unten.setContentsMargins(12, 8, 12, 0)
         unten.addWidget(tabs, 1)
