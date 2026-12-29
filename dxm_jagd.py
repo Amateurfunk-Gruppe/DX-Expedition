@@ -9,6 +9,8 @@ Warteliste – wenn mehrere rufen:
   gleich seinen Rapport. WSJT-X versteht das auf beiden Seiten (Decoder/decodedtext.cpp, „dual reply“).
 * Geht nur mit normalen Rufzeichen ohne „/“ auf beiden Seiten; sonst normales RR73 und danach der Nächste
   wie eine Antwort auf CQ.
+* Gibt das Programm ein QSO auf, weil keine Antwort kommt (Einstellung „QSO aufgeben“), ist der Nächste von der
+  Warteliste sofort an der Reihe – statt Tx aus.
 * Nur, wenn „Antwort auf CQ“ nicht auf „keine“ steht – also wenn du selbst CQ rufst.
 
 Wait & Pounce (Vorbild: Programm von F5UKW):

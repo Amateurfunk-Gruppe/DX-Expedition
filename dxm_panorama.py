@@ -1870,6 +1870,15 @@ class BandBild(Bild):
             t += schritt
 
     def _skala(self, p, w, h, h_kurve, y_skala):
+        spanne = self.bis - self.von
+        s = schritt_fuer(spanne)
+        fm = p.fontMetrics()
+        striche = []                             # (x, Zahl) – die Zahl nur, wo sie ganz ins Bild passt
+        f = (int(self.von) // s + 1) * s
+        while f < self.bis:
+            x = self.x_von(f)
+            striche.append((x, khz_text(f, 0 if s >= 1000 else 1) if 30 < x < w - 30 else ""))
+            f += s
         # Bereich der Betriebsart (Dial + 0 … höchstens 3000 Hz, siehe WasserfallNeu._durchlass): orange Leiste
         if self.hz:
             a, e = self.hz + self.durchlass[0], self.hz + self.durchlass[1]
@@ -1877,23 +1886,26 @@ class BandBild(Bild):
             if xe > xa:
                 p.fillRect(QRectF(xa, y_skala, max(2.0, xe - xa), 4), QColor("#ffb927"))
                 if xe - xa > 34:
-                    p.setPen(QColor("#ffb927"))
-                    p.drawText(QRectF(xa + 8, y_skala + 4, xe - xa - 9, self.SKALA_H - 4),
-                               Qt.AlignLeft | Qt.AlignVCenter, self.modus)
-        spanne = self.bis - self.von
-        s = schritt_fuer(spanne)
-        f = (int(self.von) // s + 1) * s
-        while f < self.bis:
-            x = self.x_von(f)
+                    # Die Aufschrift weicht den Zahlen der Skala aus: der Dial liegt meist genau auf einem Skalenstrich,
+                    # am Anfang der Leiste stünde sie sonst auf der Zahl.
+                    tb = fm.horizontalAdvance(self.modus)
+                    xt = xa + 8
+                    for x, zahl in striche:
+                        halb = fm.horizontalAdvance(zahl) / 2.0 + 6 if zahl else 0
+                        if halb and xt < x + halb and xt + tb > x - halb:
+                            xt = x + halb
+                    if xt + tb <= xe - 2:
+                        p.setPen(QColor("#ffb927"))
+                        p.drawText(QRectF(xt, y_skala + 4, tb + 4, self.SKALA_H - 4), Qt.AlignLeft | Qt.AlignVCenter,
+                                   self.modus)
+        for x, zahl in striche:
             p.setPen(QColor("#1d5d78"))
             p.drawLine(int(x), y_skala + 4, int(x), y_skala + 9)
             p.setPen(QColor(255, 255, 255, 26))
             p.drawLine(int(x), 0, int(x), h_kurve)
-            if 30 < x < w - 30:
+            if zahl:
                 p.setPen(QColor("#dce8f7"))
-                p.drawText(QRectF(x - 40, y_skala + 7, 80, self.SKALA_H - 7), Qt.AlignHCenter | Qt.AlignVCenter,
-                           khz_text(f, 0 if s >= 1000 else 1))
-            f += s
+                p.drawText(QRectF(x - 40, y_skala + 7, 80, self.SKALA_H - 7), Qt.AlignHCenter | Qt.AlignVCenter, zahl)
 
     def _marken_band(self, p, w, h, h_kurve, y_skala, y_wf):
         if self.hz:
@@ -1905,10 +1917,10 @@ class BandBild(Bild):
                     p.drawLine(x, 0, x, y_skala)
                     p.drawLine(x, y_wf, x, h)
             if self.von <= self.hz <= self.bis:
+                # Dial: nur das Dreieck auf der Skala (gelb, beim Senden rot) – kein Strich durch das Bild, er stand
+                # am Anfang der Leiste und sah aus wie ein Signal
                 x = int(self.x_von(self.hz))
                 farbe = QColor("#ff5a4c" if self.sendet else "#ffe14d")
-                p.setPen(QPen(farbe, 1))
-                p.drawLine(x, 0, x, h)
                 p.setBrush(farbe)
                 p.setPen(Qt.NoPen)
                 p.drawPolygon(QPolygonF([QPointF(x - 5, y_skala), QPointF(x + 5, y_skala), QPointF(x, y_skala + 7)]))

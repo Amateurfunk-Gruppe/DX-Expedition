@@ -534,6 +534,7 @@ class Reiter(QScrollArea):
                                      "ihren Locator oder ihren Rapport), wird das QSO nach so vielen Aussendungen\n"
                                      "von Tx2 bzw. Tx3 aufgegeben: zurück auf CQ, Tx aus wie nach einem fertigen QSO.\n"
                                      "Es wird kein 73 gesendet, weil das QSO nicht vollständig ist.\n"
+                                     "Wartet jemand auf der Warteliste, ist er in beiden Fällen sofort an der Reihe.\n"
                                      "Ruft die Station danach weiter, antwortet das Programm ihr 10 Minuten lang\n"
                                      "nicht von selbst (Doppelklick auf ihre Zeile geht weiterhin).\n"
                                      "Wait & Pounce und Hound haben eigene Regeln.")

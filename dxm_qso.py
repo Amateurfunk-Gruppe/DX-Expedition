@@ -1189,6 +1189,27 @@ class SendeSteuerung:
             self.autoButton.setChecked(False)
         return weiter
 
+    def _wartenden_uebernehmen(self):
+        """Das QSO bzw. der Anruf ist aufgegeben, weil keine Antwort kam. Steht jemand auf der Warteliste, ist er sofort
+        an der Reihe – wie eine Antwort auf mein CQ, auch mit „Tx nach 73 deaktivieren“: ein 73 gab es nicht, und wer
+        wartet, soll nicht leer ausgehen. Liefert sein Rufzeichen oder "" (dann gilt, was bisher galt)."""
+        jagd = getattr(self, "jagd", None)
+        try:
+            d = jagd.naechster() if jagd is not None else None
+        except Exception:
+            d = None
+        if not d:
+            return ""
+        q = getattr(self, "qso", None) or {}
+        self._rr73_mal = 0
+        q.pop("rrr_mal", None)
+        if q:
+            q["ende"] = time.time()             # ab jetzt löst ein spätes RR73/73 des Aufgegebenen nichts mehr aus
+        self._naechste(6)
+        self._anrufer = [d]
+        self._cq_antwort_waehlen()
+        return self.dxCallEntry.text().strip().upper() if self.ntx != 6 else ""
+
     def _qso_vorbei(self):
         """Mein 73 bzw. RR73 ist gesendet und das QSO beendet (höchstens 5 Minuten her)?"""
         q = getattr(self, "qso", None) or {}
@@ -1403,21 +1424,39 @@ class SendeSteuerung:
                     from dxmonitor import log
                 except Exception:
                     log = None
+                # Wartet jemand auf der Warteliste, ist er jetzt an der Reihe – statt Tx aus (_wartenden_uebernehmen)
                 if self.ntx == 1:
-                    if log:
-                        log("Auto-Seq: %s hat auf %d Anrufe nicht geantwortet – Tx aus" % (dx, mal))
                     self._rufe = ("", 0)
-                    self.autoButton.setChecked(False)
+                    weiter = self._wartenden_uebernehmen()
+                    if not weiter:
+                        if log:
+                            log("Auto-Seq: %s hat auf %d Anrufe nicht geantwortet – Tx aus" % (dx, mal))
+                        self.autoButton.setChecked(False)
+                        self._aufgegeben_melden(dx, "%d Rufe ohne Antwort" % mal,
+                                                "%s hat auf %d Anrufe nicht geantwortet – Tx aus." % (dx, mal))
+                        return
+                    if log:
+                        log("Auto-Seq: %s hat auf %d Anrufe nicht geantwortet – weiter mit %s (Warteliste)" % (dx, mal, weiter))
                     self._aufgegeben_melden(dx, "%d Rufe ohne Antwort" % mal,
-                                            "%s hat auf %d Anrufe nicht geantwortet – Tx aus." % (dx, mal))
-                    return
-                if log:
-                    log("Auto-Seq: %s hat meinen Rapport %d-mal nicht bestätigt – QSO aufgegeben" % (dx, mal))
-                self._aufgegeben_melden(dx, "Rapport %d-mal nicht bestätigt" % mal,
-                                        "%s hat deinen Rapport %d-mal nicht bestätigt – QSO aufgegeben." % (dx, mal))
-                self.__dict__.setdefault("_aufgegeben", {})[basis_call(dx)] = time.time()
-                if not self._qso_ende():
-                    return
+                                            "%s hat auf %d Anrufe nicht geantwortet – weiter mit %s von der Warteliste."
+                                            % (dx, mal, weiter))
+                else:
+                    self.__dict__.setdefault("_aufgegeben", {})[basis_call(dx)] = time.time()
+                    weiter = self._wartenden_uebernehmen()
+                    if weiter:
+                        if log:
+                            log("Auto-Seq: %s hat meinen Rapport %d-mal nicht bestätigt – weiter mit %s (Warteliste)"
+                                % (dx, mal, weiter))
+                        self._aufgegeben_melden(dx, "Rapport %d-mal nicht bestätigt" % mal,
+                                                "%s hat deinen Rapport %d-mal nicht bestätigt – weiter mit %s von der "
+                                                "Warteliste." % (dx, mal, weiter))
+                    else:
+                        if log:
+                            log("Auto-Seq: %s hat meinen Rapport %d-mal nicht bestätigt – QSO aufgegeben" % (dx, mal))
+                        self._aufgegeben_melden(dx, "Rapport %d-mal nicht bestätigt" % mal,
+                                                "%s hat deinen Rapport %d-mal nicht bestätigt – QSO aufgegeben." % (dx, mal))
+                        if not self._qso_ende():
+                            return
         # „CQ-Rufe“: nach so vielen CQ ohne Antwort aufhören – erst, wenn die Dekodierung der vorigen Periode da
         # ist (die Antwort auf das letzte CQ kommt genau dann)
         cq_max = int(self.E.m.get("CQAnzahl", 0) or 0)

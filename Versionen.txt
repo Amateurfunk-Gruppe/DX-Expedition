@@ -3,6 +3,21 @@ DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.3.184  (29.12.2026 15:50)
+  - Warteliste: Gibt das Programm ein QSO auf, weil die Gegenstation den Rapport mehrmals nicht bestätigt
+    (Einstellung „QSO aufgeben“), und wartet schon jemand, bekommt der Wartende sofort seinen Rapport – in
+    derselben Sendeperiode. Bisher ging Tx aus, wenn „Tx nach 73 deaktivieren“ gesetzt war; der Wartende blieb
+    stehen. Dasselbe gilt nach Anrufen (Tx1) ohne Antwort, wenn noch jemand auf der Warteliste steht.
+  - Unverändert: Wartet niemand oder ist die Warteliste im Menü Werkzeuge aus, geht es weiter wie bisher (Tx
+    aus bzw. CQ). Nach einem fertigen QSO entscheidet weiter „Tx nach 73 deaktivieren“.
+  - Stand der Prüfung: im Ablauf-Test mit nachgestellten Dekodierungen geprüft, nicht im Funkbetrieb.
+
+v1.3.183  (29.12.2026 15:25)
+  - Neuer Wasserfall (Band): Der gelbe senkrechte Strich am Dial entfällt. Wo das Funkgerät steht, zeigt weiter
+    das kleine Dreieck auf der Skala (gelb, beim Senden rot). Der Strich stand genau am Anfang der orangen Leiste
+    und sah aus wie ein Signal.
+  - Die Aufschrift der Leiste („FT8“) steht nicht mehr auf der Zahl der Skala, sondern rechts daneben.
+
 v1.3.182  (29.12.2026 15:15)
   - Neuer Wasserfall (Ton): Abgeflacht wird nur noch der Durchlass des Empfängers. Bisher zog das Programm auch
     den leeren Bereich jenseits der Filterkanten auf die Höhe des Rauschens. Mit „BIS 5 kHz“ sah es deshalb so
