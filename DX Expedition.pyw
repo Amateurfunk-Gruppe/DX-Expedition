@@ -35,6 +35,9 @@ def programm():
         faulthandler.enable()
     except Exception:
         pass
+    # Die Aufzeichnung gilt nur für diesen Prozess. Bliebe die Variable gesetzt, erbte sie jeder Prozess, den das
+    # Programm startet – und ein Python ohne Ausgabe (der Helfer für den Neustart) bricht damit schon beim Start ab.
+    os.environ.pop("PYTHONFAULTHANDLER", None)
     import dxmonitor
     try:
         return dxmonitor.main()

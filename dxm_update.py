@@ -264,17 +264,22 @@ def neu_starten(fenster):
     """Programm schließen (Einstellungen werden gespeichert) und neu starten.
 
     Der neue Start kommt 2 Sekunden später über einen kleinen Hilfsprozess – so ist das alte
-    Programm sicher beendet (Soundkarte, CAT-Schnittstelle und Einstellungsdatei frei)."""
+    Programm sicher beendet (Soundkarte, CAT-Schnittstelle und Einstellungsdatei frei).
+
+    Der Helfer läuft ohne Fenster und ohne Ausgabe. Mit PYTHONFAULTHANDLER in der Umgebung bricht ein solches Python
+    unter Windows schon beim Start ab (v1.3.168 bis v1.3.180: das Programm schloss sich und kam nicht wieder)."""
     import subprocess
     from PyQt5.QtWidgets import QApplication
     arg = [sys.executable] + [os.path.abspath(sys.argv[0])] + sys.argv[1:]
     helfer = [sys.executable, "-c",
               "import time, subprocess, sys; time.sleep(2); subprocess.Popen(sys.argv[1:])"] + arg
     flags = 0x00000008 | 0x00000200 if os.name == "nt" else 0     # DETACHED_PROCESS | NEW_PROCESS_GROUP
+    umgebung = dict(os.environ)
+    umgebung.pop("PYTHONFAULTHANDLER", None)
     fenster.close()
     QApplication.processEvents()
     try:
-        subprocess.Popen(helfer, cwd=HIER, creationflags=flags, close_fds=True)
+        subprocess.Popen(helfer, cwd=HIER, creationflags=flags, close_fds=True, env=umgebung)
     except Exception as e:
         _log()("Neustart nicht möglich: %s" % e)
     QApplication.quit()
