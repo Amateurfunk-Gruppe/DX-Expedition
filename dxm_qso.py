@@ -1164,11 +1164,16 @@ class SendeSteuerung:
             self.status("Meldung: %s" % e)
 
     def _qso_ende(self):
-        """Das QSO ist zu Ende: CQ (Tx6) vorwählen. Weiter gesendet wird nur, wenn „Tx nach 73 deaktivieren“
-        (Einstellungen → Allgemein) aus ist UND das QSO als Antwort auf mein CQ begann – dann geht es gleich mit
-        CQ weiter – oder wenn auf der Warteliste jemand steht, der mich gerufen hat (er ist der Nächste). Habe ich
-        die Station selbst angerufen und wartet niemand, ist danach immer Schluss (wie WSJT-X): von selbst beginnt
-        das Programm kein CQ. Liefert True, wenn weiter gesendet wird."""
+        """Das QSO ist zu Ende: CQ (Tx6) vorwählen. Weiter gesendet wird in zwei Fällen:
+        - Auf der Warteliste steht jemand, der mich gerufen hat: Er ist der Nächste – auch mit „Tx nach 73
+          deaktivieren“ (dafür ist die Warteliste da; abschalten: Menü Werkzeuge). Tx bleibt dann nur für ihn an
+          (_nur_wartende): Ist er bis zu meiner nächsten Periode nicht mehr da, geht Tx aus, ein CQ beginnt so nicht.
+        - „Tx nach 73 deaktivieren“ (Einstellungen → Allgemein) ist aus UND das QSO begann als Antwort auf mein CQ:
+          dann geht es gleich mit CQ weiter.
+        Habe ich die Station selbst angerufen und wartet niemand, ist danach immer Schluss (wie WSJT-X): von selbst
+        beginnt das Programm kein CQ. Liefert True, wenn weiter gesendet wird.
+        Der Wartende wird nicht hier übernommen, sondern im Takt danach: Wer _qso_ende ruft, loggt oft erst danach
+        das eben beendete QSO – bis dahin muss self.qso das alte bleiben."""
         q = getattr(self, "qso", None) or {}
         wartet = False
         jagd = getattr(self, "jagd", None)
@@ -1179,7 +1184,9 @@ class SendeSteuerung:
                     wartet = bool(jagd.liste)
             except Exception:
                 wartet = False
-        weiter = (bool(q.get("cq")) or wartet) and not self.cfg_bool("73TxDisable", True)
+        cq_weiter = bool(q.get("cq")) and not self.cfg_bool("73TxDisable", True)
+        weiter = cq_weiter or wartet
+        self._nur_wartende = wartet and not cq_weiter
         self._rr73_mal = 0
         q.pop("rrr_mal", None)
         self._naechste(6)
@@ -1209,6 +1216,17 @@ class SendeSteuerung:
         self._anrufer = [d]
         self._cq_antwort_waehlen()
         return self.dxCallEntry.text().strip().upper() if self.ntx != 6 else ""
+
+    def _warteliste_leer(self):
+        """Tx blieb nach dem QSO nur für die Warteliste an, und dort steht niemand mehr: Tx aus, kein CQ."""
+        self._nur_wartende = False
+        self.autoButton.setChecked(False)
+        try:
+            from dxmonitor import log
+            log("Warteliste: niemand wartet mehr – Tx aus")
+        except Exception:
+            pass
+        self.status("Auf der Warteliste wartet niemand mehr – Tx aus.", 15000)
 
     def _qso_vorbei(self):
         """Mein 73 bzw. RR73 ist gesendet und das QSO beendet (höchstens 5 Minuten her)?"""
@@ -1243,6 +1261,7 @@ class SendeSteuerung:
 
     def _auto_umgeschaltet(self, an):
         self._benutzer()
+        self._nur_wartende = False              # Tx neu geschaltet: was jetzt gewählt ist, geht hinaus (auch CQ)
         if an and hasattr(self, "segment_hinweis"):
             self.segment_hinweis(balken=True)   # z. B. JS8 auf der FT8-Frequenz: Hinweis, gesperrt wird nichts
         if an:
@@ -1351,6 +1370,9 @@ class SendeSteuerung:
             d = jagd.naechster()
             if d:
                 self._anrufer = [d]
+            elif getattr(self, "_nur_wartende", False):
+                self._warteliste_leer()
+                return
         # Antworten auf mein CQ aus der vorigen Periode auswerten (WS: CQ First/Max Dist/…)
         if self._anrufer:
             self._cq_antwort_waehlen()
@@ -1697,6 +1719,16 @@ class SendeSteuerung:
             return
         if t > self.TAUSCH_BIS * plen / 15.0 or getattr(self, "mode", "FT8") in ("WSPR", "FST4W"):
             return
+        if self.ntx == 6 and getattr(self, "_nur_wartende", False):
+            # QSO eben beendet, Tx blieb nur für die Warteliste an: der Rapport an den Wartenden statt eines CQ
+            jagd = getattr(self, "jagd", None)
+            d = jagd.naechster() if jagd is not None else None
+            if not d:
+                self.sender.anhalten()
+                self._warteliste_leer()
+                return
+            self._anrufer = [d]
+            self._cq_antwort_waehlen()
         msg = self._nachricht(self.ntx)
         if not msg or msg == getattr(self, "_tx_msg", ""):
             return
@@ -1925,6 +1957,7 @@ class SendeSteuerung:
             return
         if not self.qso or self.qso["call"] != call:
             jetzt = datetime.now(timezone.utc)
+            self._nur_wartende = False          # neues QSO: der Merker aus _qso_ende hat sich erledigt
             self._rr73_mal = 0
             self.qso = {"call": call, "grid": self.dxGridEntry.text().strip().upper(), "on": jetzt,
                         "rst_sent": self.report(), "rst_rcvd": "", "dial": self.dial, "tx": self.TxFreqSpinBox.value(),

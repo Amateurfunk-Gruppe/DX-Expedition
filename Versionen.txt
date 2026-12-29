@@ -3,6 +3,16 @@ DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.3.185  (29.12.2026 15:56)
+  - Warteliste hat jetzt Vorrang vor „Tx nach 73 deaktivieren“: Wartet jemand, kommt er nach jedem beendeten
+    QSO an die Reihe. Bisher ging Tx nach dem eigenen 73 aus, obwohl jemand wartete – vor allem, wenn man die
+    Station selbst angerufen hatte. (Die Doppel-Nachricht nach RR73 übernahm den Wartenden schon bisher.)
+  - Tx bleibt dabei nur für den Wartenden an. Ruft er bis zur nächsten eigenen Periode nicht mehr, geht Tx aus;
+    ein CQ beginnt so nicht von selbst. Statuszeile: „Auf der Warteliste wartet niemand mehr – Tx aus.“
+  - Wer nach jedem QSO anhalten will, schaltet im Menü Werkzeuge die Warteliste aus. Wartet niemand, gilt
+    „Tx nach 73 deaktivieren“ wie bisher.
+  - Stand der Prüfung: im Ablauf-Test mit nachgestellten Dekodierungen geprüft, nicht im Funkbetrieb.
+
 v1.3.184  (29.12.2026 15:50)
   - Warteliste: Gibt das Programm ein QSO auf, weil die Gegenstation den Rapport mehrmals nicht bestätigt
     (Einstellung „QSO aufgeben“), und wartet schon jemand, bekommt der Wartende sofort seinen Rapport – in

@@ -9,6 +9,8 @@ Warteliste – wenn mehrere rufen:
   gleich seinen Rapport. WSJT-X versteht das auf beiden Seiten (Decoder/decodedtext.cpp, „dual reply“).
 * Geht nur mit normalen Rufzeichen ohne „/“ auf beiden Seiten; sonst normales RR73 und danach der Nächste
   wie eine Antwort auf CQ.
+* Wer wartet, kommt nach jedem beendeten QSO an die Reihe – auch mit „Tx nach 73 deaktivieren“. Tx bleibt dann
+  nur für ihn an: Ist er nicht mehr da, geht Tx aus, ein CQ beginnt so nicht (dxm_qso._qso_ende).
 * Gibt das Programm ein QSO auf, weil keine Antwort kommt (Einstellung „QSO aufgeben“), ist der Nächste von der
   Warteliste sofort an der Reihe – statt Tx aus.
 * Nur, wenn „Antwort auf CQ“ nicht auf „keine“ steht – also wenn du selbst CQ rufst.
