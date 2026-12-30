@@ -1374,6 +1374,12 @@ class SendeSteuerung:
                 self._warteliste_leer()
                 return
         # Antworten auf mein CQ aus der vorigen Periode auswerten (WS: CQ First/Max Dist/…)
+        if self._anrufer and self.ntx == 6 and self.respondComboBox.currentIndex() in (2, 3, 4):
+            # weitester/stärkster/schwächster Anrufer: Die Dekodierungen kommen einzeln an, die schwachen zuletzt.
+            # Erst wählen, wenn die Periode davor ganz dekodiert ist – höchstens AUSWAHL_BIS Sekunden warten.
+            fertig = abs(float(getattr(self, "_dekodiert_t0", -1.0) or -1.0) - (per - 1) * plen) < 0.5
+            if not fertig and t < self.AUSWAHL_BIS * plen / 15.0:
+                return
         if self._anrufer:
             self._cq_antwort_waehlen()
         # Warteliste: statt RR73 die Doppel-Nachricht „A RR73; B <ICH> -08“ – A fertig, B hat seinen Rapport
@@ -1624,6 +1630,7 @@ class SendeSteuerung:
     # gehören zur Costas-Folge, die in jeder Nachricht gleich ist. Später bliebe ein Mischsignal.
     TAUSCH_BIS = 2.0
     SPAET_BIS = 2.5                         # nach dem Warten auf eine Antwort: später beginnt in der Periode nichts mehr
+    AUSWAHL_BIS = 2.0                       # so lange wartet die Wahl unter mehreren Anrufern auf die letzten Dekodierungen
     # Nach meinem RR73 (bzw. dem letzten RRR) wird auf die Dekodierung seiner Periode gewartet, bevor entschieden wird.
     # Der Decoder ist je nach Rechner und Bandbelegung erst 1–7 s nach Periodenbeginn fertig; gesendet wird in der
     # Wartezeit nichts. Meldet er sich gar nicht (Decoder aus), wird nach dieser Zeit entschieden (Sekunden bei 15 s).

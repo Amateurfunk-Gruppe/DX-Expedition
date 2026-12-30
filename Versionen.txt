@@ -3,6 +3,26 @@ DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.3.187  (30.12.2026 12:17)
+  - FT8-Empfang: Jede Dekodierung geht sofort weiter, sobald der Decoder sie gefunden hat. Bisher wartete das
+    Programm, bis der Decoder ganz fertig war – das dauert bei vollem Band oder langsamem Rechner Sekunden,
+    obwohl die starken Signale nach Zehntelsekunden feststehen. Kam das Ergebnis mehr als 2 Sekunden nach
+    Periodenbeginn, ging noch einmal die alte Nachricht hinaus: der Anruf statt des Rapports, der Rapport statt
+    73. Das QSO brauchte doppelt so viele Durchgänge, und die Gegenstation wiederholte ihr RR73.
+  - Im Rx-Fenster stehen die Zeilen der Gegenstation damit wieder vor der eigenen Sendung, auf die sie folgt.
+  - Antwort auf CQ „weitester/stärkster/schwächster Anrufer“: Gewählt wird erst, wenn die Periode davor ganz
+    dekodiert ist (höchstens 2 Sekunden nach Periodenbeginn). „Erster Anrufer“ antwortet wie bisher sofort.
+  - Stand der Prüfung: gemessen mit dem Windows-Decoder unter Wine und in der Testumgebung (starke Signale
+    nach 0,1 statt 4,4 Sekunden gemeldet); nicht im Funkbetrieb und nicht auf einem echten Windows-Rechner.
+
+v1.3.186  (29.12.2026 16:22)
+  - Reiter „Contests“: Die Liste ist neu gezeichnet. Betriebsart (FT4/FT8 blau, RTTY und andere digitale grau)
+    sowie „läuft“ und „in … h“ stehen als kleine runde Marken da statt als voll gefärbte Zellen. Die gewählte
+    Zeile ist durchgehend hellblau hinterlegt und behält ihre Marke; bisher verlor sie dort die Farbe.
+  - Ein laufender Contest ist zartgrün hinterlegt statt kräftig grün, die Schrift bleibt fett. Feine Trennlinien
+    zwischen den Zeilen, Überschriften linksbündig über dem Text, die Quelle in zurückhaltender Schrift.
+  - Gilt für den hellen und den dunklen Stil.
+
 v1.3.185  (29.12.2026 15:56)
   - Warteliste hat jetzt Vorrang vor „Tx nach 73 deaktivieren“: Wartet jemand, kommt er nach jedem beendeten
     QSO an die Reihe. Bisher ging Tx nach dem eigenen 73 aus, obwohl jemand wartete – vor allem, wenn man die

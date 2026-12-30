@@ -539,34 +539,14 @@ class Empfaenger:
         dxg = (e.get("dx_grid") or "").strip().upper()
         zusatz += [dxg[:6] if len(dxg) >= 4 else "-", a7]
         vorher = os.path.join(os.path.dirname(exe), "dxm_ft8_vorher" + (".exe" if os.name == "nt" else ""))
-        r = None
-        for prog, args in ((exe, grund + zusatz), (vorher, grund)):
-            if r is not None or not os.path.isfile(prog):
-                continue
-            try:
-                r = subprocess.run([prog] + args, capture_output=True, text=True, timeout=25,
-                                   creationflags=0x08000000 if os.name == "nt" else 0)
-            except (OSError, subprocess.TimeoutExpired) as ex:
-                self.log(f"Decoder-Fehler ({os.path.basename(prog)}): {ex}")
-                r = None
-                continue
-            if "ENDE" not in r.stdout:
-                # neuer Decoder läuft nicht richtig: einmal mit dem vorigen (dxm_ft8_vorher) versuchen
-                self.log("Decoder %s ohne Ergebnis (Code %s): %s" % (os.path.basename(prog), r.returncode,
-                                                                    (r.stderr or r.stdout)[-200:].strip()))
-                r = None
-        try:
-            os.remove(pfad)
-        except OSError:
-            pass
-        if r is None:
-            return
         t_ms = int((t0 % 86400) * 1000)
-        n = 0
-        for zeile in r.stdout.splitlines():
+        zahl = [0, 0]                           # gemeldete Dekodierungen, alle verwertbaren Zeilen
+
+        def zeile_melden(zeile):
+            """Jede Zeile geht sofort weiter – die Antwort der Gegenstation soll nicht auf das Ende des Decoders warten."""
             teile = zeile.split("|", 7)
             if len(teile) != 8 or not teile[0].isdigit():
-                continue
+                return
             art, snr, dt, df, nsync, ap, q, msg = teile
             try:
                 snr_roh = float(snr)
@@ -576,15 +556,70 @@ class Empfaenger:
                      "ap": int(ap), "q": float(q), "nsync": int(nsync), "art": int(art),
                      "low_confidence": int(ap) > 0 and float(q) < 0.17}
             except ValueError:
-                continue
+                return
             if not d["msg"]:
-                continue
+                return
+            zahl[1] += 1
             if d["art"] == 0:
-                n += 1
+                zahl[0] += 1
                 self.melden("eigen_decode", d)
             else:
                 self.melden("eigen_falsch", d)
-        self._abschluss(t0, n)
+
+        fertig = False
+        for prog, args in ((exe, grund + zusatz), (vorher, grund)):
+            if fertig or zahl[1] or not os.path.isfile(prog):
+                continue                        # der vorige Decoder nur, wenn der neue gar nichts geliefert hat
+            try:
+                zeilen, fehlertext, code = self._zeilen_lesen([prog] + args, zeile_melden, 25)
+            except OSError as ex:
+                self.log(f"Decoder-Fehler ({os.path.basename(prog)}): {ex}")
+                continue
+            fertig = "ENDE" in zeilen
+            if not fertig:
+                # neuer Decoder läuft nicht richtig: einmal mit dem vorigen (dxm_ft8_vorher) versuchen
+                self.log("Decoder %s ohne Ergebnis (Code %s): %s" % (os.path.basename(prog), code,
+                                                                    (fehlertext or "\n".join(zeilen))[-200:].strip()))
+        try:
+            os.remove(pfad)
+        except OSError:
+            pass
+        if not fertig and not zahl[1]:
+            return
+        self._abschluss(t0, zahl[0])
+
+    def _zeilen_lesen(self, befehl, je_zeile, frist=25):
+        """Startet einen Decoder und reicht jede Ausgabezeile sofort an je_zeile weiter – nicht erst, wenn das Programm
+        endet. Die starken Signale stehen nach Zehntelsekunden da, die letzten Durchgänge des Decoders dauern aber
+        Sekunden; wer bis zum Programmende wartet, sendet in der nächsten Periode noch einmal die alte Nachricht.
+        Nach `frist` Sekunden wird der Decoder beendet. Liefert (Zeilen, Fehlerausgabe, Rückgabecode)."""
+        p = subprocess.Popen(befehl, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1,
+                             creationflags=0x08000000 if os.name == "nt" else 0)
+        wache = threading.Timer(frist, p.kill)
+        wache.daemon = True
+        wache.start()
+        fehlertext = []
+        leser = threading.Thread(target=lambda: fehlertext.append(p.stderr.read()), daemon=True)
+        leser.start()                           # Fehlerausgabe nebenher leeren, sonst kann der Decoder daran hängen
+        zeilen = []
+        try:
+            for zeile in p.stdout:
+                zeile = zeile.rstrip("\r\n")
+                zeilen.append(zeile)
+                je_zeile(zeile)
+        finally:
+            try:
+                p.stdout.close()
+            except OSError:
+                pass
+            try:
+                p.wait(5)                       # in Ruhe enden lassen: der Decoder schreibt zum Schluss noch a7.dat
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait()
+            wache.cancel()
+            leser.join(2)
+        return zeilen, "".join(x or "" for x in fehlertext), p.returncode
 
     def decodieren_mtd(self, t0, stueck):
         """FT8 mit dem Mehrkern-Decoder aus WS/WSJT-X (jt9 -8 -M, Menü Decode → Use multithreaded FT8 decoder).

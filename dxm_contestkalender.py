@@ -24,10 +24,11 @@ import threading
 import time
 import urllib.request
 
-from PyQt5.QtCore import QObject, Qt, QTimer, QUrl, pyqtSignal
-from PyQt5.QtGui import QDesktopServices, QFont
+from PyQt5.QtCore import QObject, QRectF, QSize, Qt, QTimer, QUrl, pyqtSignal
+from PyQt5.QtGui import QColor, QDesktopServices, QFont, QPainter, QPalette
 from PyQt5.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QHeaderView,
-                             QInputDialog, QLabel, QLineEdit, QMenu, QPushButton, QSplitter, QTableWidget,
+                             QInputDialog, QLabel, QLineEdit, QMenu, QPushButton, QSplitter, QStyle,
+                             QStyledItemDelegate, QTableWidget,
                              QTableWidgetItem, QTextBrowser, QVBoxLayout, QWidget)
 
 import dxm_i18n
@@ -385,6 +386,73 @@ class Holer(QObject):
 
 
 # ---------------------------------------------------------------- Reiter
+ROLLE_MARKE = Qt.UserRole + 11      # Zelle als Marke zeichnen: "ft", "digi", "laeuft", "bald"
+ROLLE_ZEILE = Qt.UserRole + 12      # Zustand der ganzen Zeile: "laeuft" oder ""
+ROLLE_BLASS = Qt.UserRole + 13      # Nebensache (Quelle): zurückhaltende Schrift
+MARKEN = {"ft": ("#2563eb", "#ffffff"), "digi": ("#64748b", "#ffffff"),
+          "laeuft": ("#16a34a", "#ffffff"), "bald": ("#eab308", "#111111")}
+
+
+class ZeilenMaler(QStyledItemDelegate):
+    """Zeichnet die Zeilen der Contest-Liste: ruhiger Grund mit feiner Trennlinie, die gewählte Zeile hellblau, ein
+    laufender Contest zartgrün. Betriebsart und „läuft“/„bald“ stehen als kleine runde Marken da – nicht als voll
+    gefärbte Zellen, die in der gewählten Zeile ihre Farbe verloren."""
+    RAND = 6
+
+    def _dunkel(self, opt):
+        return opt.palette.color(QPalette.Base).lightness() < 128
+
+    def sizeHint(self, opt, index):
+        g = super().sizeHint(opt, index)
+        mehr = 36 if index.data(ROLLE_MARKE) else 8       # die Marke braucht Platz für ihre runden Enden
+        return QSize(g.width() + mehr, max(g.height(), 28))
+
+    def paint(self, p, opt, index):
+        p.save()
+        r = opt.rect
+        dunkel = self._dunkel(opt)
+        gewaehlt = bool(opt.state & QStyle.State_Selected)
+        laeuft = index.data(ROLLE_ZEILE) == "laeuft"
+        if gewaehlt:
+            grund = QColor("#1e3a5f" if dunkel else "#dbeafe")
+        elif laeuft:
+            grund = QColor("#12381f" if dunkel else "#dcfce7")
+        else:
+            grund = opt.palette.color(QPalette.Base)
+        p.fillRect(r, grund)
+        p.setPen(QColor(255, 255, 255, 26) if dunkel else QColor(15, 23, 42, 24))
+        p.drawLine(r.left(), r.bottom(), r.right(), r.bottom())
+        text = index.data(Qt.DisplayRole) or ""
+        schrift = index.data(Qt.FontRole) or opt.font
+        p.setFont(schrift)
+        fm = p.fontMetrics()                    # gemessen mit der Schrift, mit der auch gezeichnet wird
+        marke = MARKEN.get(index.data(ROLLE_MARKE) or "")
+        if marke and text:
+            h = min(r.height() - 8, fm.height() + 4)
+            voll = fm.horizontalAdvance(text) + 20
+            b = min(r.width() - 2 * self.RAND, voll)
+            kasten = QRectF(r.left() + self.RAND, r.top() + (r.height() - h) / 2.0, b, h)
+            p.setRenderHint(QPainter.Antialiasing, True)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(marke[0]))
+            p.drawRoundedRect(kasten, h / 2.0, h / 2.0)
+            p.setPen(QColor(marke[1]))
+            if b < voll:                        # Spalte schmaler gezogen: kürzen statt überlaufen
+                text = fm.elidedText(text, Qt.ElideRight, int(b - 18))
+            p.drawText(kasten, Qt.AlignCenter, text)
+        elif text:
+            if laeuft and not gewaehlt:
+                farbe = QColor("#bbf7d0" if dunkel else "#14532d")
+            elif index.data(ROLLE_BLASS):
+                farbe = QColor("#94a3b8" if dunkel else "#64748b")
+            else:
+                farbe = opt.palette.color(QPalette.Text)
+            p.setPen(farbe)
+            platz = r.adjusted(self.RAND + 2, 0, -self.RAND, 0)
+            p.drawText(platz, Qt.AlignVCenter | Qt.AlignLeft, fm.elidedText(text, Qt.ElideRight, platz.width()))
+        p.restore()
+
+
 class ContestReiter(QWidget):
     def __init__(self, app):
         super().__init__()
@@ -468,7 +536,11 @@ class ContestReiter(QWidget):
         self.t.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.t.setShowGrid(False)
         self.t.setWordWrap(False)
+        self.t.setItemDelegate(ZeilenMaler(self.t))
+        self.t.setFocusPolicy(Qt.StrongFocus)
         kopf = self.t.horizontalHeader()
+        kopf.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)       # Überschrift über dem Text, nicht in der Mitte
+        kopf.setHighlightSections(False)
         for i in range(len(SPALTEN)):
             kopf.setSectionResizeMode(i, QHeaderView.ResizeToContents)
         kopf.setSectionResizeMode(SPALTEN.index("Contest"), QHeaderView.Stretch)
@@ -782,7 +854,6 @@ class ContestReiter(QWidget):
         self.t.setRowCount(len(liste))
         fett = QFont()
         fett.setBold(True)
-        from PyQt5.QtGui import QBrush, QColor
         zeile_neu = -1
         for r, t in enumerate(liste):
             wann, zustand = self._wann(t, jetzt)
@@ -799,19 +870,16 @@ class ContestReiter(QWidget):
             for c, w in enumerate(werte):
                 it = QTableWidgetItem(w)
                 it.setToolTip(t["name"] if c == 3 else (t.get("modi", "") if c == 4 else w))
+                # Farben malt ZeilenMaler: die Zeile eines laufenden Contests, sonst nur kleine Marken
                 if zustand == "laeuft":
-                    it.setBackground(QBrush(QColor("#16a34a")))
-                    it.setForeground(QBrush(QColor("#ffffff")))
+                    it.setData(ROLLE_ZEILE, "laeuft")
                     it.setFont(fett)
-                elif c == 0 and zustand == "bald":
-                    it.setBackground(QBrush(QColor("#eab308")))
-                    it.setForeground(QBrush(QColor("#111111")))
-                elif c == 4 and t["klasse"] == "ft":
-                    it.setBackground(QBrush(QColor("#2563eb")))
-                    it.setForeground(QBrush(QColor("#ffffff")))
-                elif c == 4 and t["klasse"] == "digi":
-                    it.setBackground(QBrush(QColor("#64748b")))
-                    it.setForeground(QBrush(QColor("#ffffff")))
+                if c == 0 and zustand in ("laeuft", "bald"):
+                    it.setData(ROLLE_MARKE, zustand)
+                elif c == 4 and t["klasse"] in ("ft", "digi"):
+                    it.setData(ROLLE_MARKE, t["klasse"])
+                elif c == 5:
+                    it.setData(ROLLE_BLASS, True)
                 if c == 3 and t["klasse"] == "ft":
                     it.setFont(fett)
                 self.t.setItem(r, c, it)
