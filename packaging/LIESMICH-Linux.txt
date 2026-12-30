@@ -3,6 +3,8 @@ DX Expedition für Linux (x86_64)
 
 Läuft auf Distributionen mit glibc 2.35 oder neuer: Ubuntu 22.04 und neuer, Linux Mint 21+,
 Debian 12+, Fedora 36+, openSUSE Tumbleweed, Arch …
+Nicht auf Ubuntu 20.04, Debian 11, openSUSE Leap 15 und RHEL/Rocky/Alma 9 (glibc zu alt).
+Nur für x86_64-PCs, nicht für Raspberry Pi oder andere ARM-Rechner.
 
 Starten
 -------
@@ -18,11 +20,13 @@ Funkgerät (z. B. IC-705 über USB)
   (bleibt gleich, auch wenn sich /dev/ttyACM0 und /dev/ttyACM1 vertauschen).
 - Rechte an der Schnittstelle: einmal im Terminal
       sudo usermod -aG dialout $USER
-  und danach ab- und wieder anmelden.
+  und danach ab- und wieder anmelden. Unter Arch heißt die Gruppe uucp statt dialout.
 - Soundkarte: Auf einem Desktop mit PulseAudio oder PipeWire (Ubuntu, Mint, Fedora …) den Eintrag
   „PulseAudio: USB Audio CODEC …“ wählen – für Empfang und Senden. Die Einträge „USB Audio CODEC (hw:…)“
   gehen direkt an die Karte und nur, wenn PulseAudio/PipeWire sie nicht belegt (z. B. ohne Desktop).
   Wichtig: Hinweistöne und Ansagen laufen über die Standardausgabe – die darf nicht das Funkgerät sein.
+  Fehlen die PulseAudio-Einträge, fehlt meist pactl (Paket pulseaudio-utils) oder der ALSA-Anschluss
+  (pipewire-alsa bzw. libasound2-plugins).
 - Hamlib (4.7.2) und PortAudio sind in der App enthalten.
 
 Was das System dazugeben kann (alles freiwillig)
