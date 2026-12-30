@@ -26,6 +26,7 @@ import glob
 import json
 import os
 import queue
+import sys
 import threading
 import time
 
@@ -121,7 +122,10 @@ def hamlib_ws():
     for basis in (r"C:\WS", r"C:\WSJT", r"C:\Program Files\WSJT-X", r"C:\Program Files (x86)\WSJT-X"):
         kand += sorted(glob.glob(os.path.join(basis, "*", "bin", "libhamlib-4.dll")), reverse=True)
         kand.append(os.path.join(basis, "bin", "libhamlib-4.dll"))
+    if getattr(sys, "frozen", False):          # fertige App für macOS bzw. Linux: mitgelieferte Hamlib
+        kand += [os.path.join(HIER, "libhamlib.4.dylib"), os.path.join(HIER, "libhamlib.so.4")]
     kand += ["/usr/lib/x86_64-linux-gnu/libhamlib.so.4", "/usr/local/lib/libhamlib.so.4"]
+    kand += ["/opt/homebrew/lib/libhamlib.4.dylib", "/usr/local/lib/libhamlib.4.dylib"]   # macOS (Homebrew)
     for k in kand:
         if k and os.path.isfile(k):
             return k
@@ -413,6 +417,11 @@ class Cat(QObject):
             self.rig = None
             ort = (c.get("CATNetworkPort") or NETZ_MODELLE[modell]) if modell in NETZ_MODELLE else c.get("CATSerialPort", "")
             hinweis = {2: "\nLäuft rigctld?", 4: "\nLäuft FLRig und ist das Funkgerät dort verbunden?"}.get(modell, "")
+            if sys.platform.startswith("linux") and modell not in NETZ_MODELLE:
+                import dxm_linux
+                rechte = dxm_linux.port_hinweis(ort)
+                if rechte:
+                    hinweis = "\n" + rechte[0].upper() + rechte[1:]
             self._status(False, "%s an %s: %s%s" % (name, ort, text, hinweis))
             meldung = "CAT: %s an %s nicht geöffnet: %s" % (name, ort, text)
             if meldung != getattr(self, "_offen_fehler", None):     # alle 10 s ein neuer Versuch – nur einmal notieren
@@ -449,6 +458,10 @@ class Cat(QObject):
         if not pfad:
             if os.name == "nt" and ctypes.sizeof(ctypes.c_void_p) != 8:
                 self._status(False, "Hamlib nicht gefunden (die mitgelieferte braucht 64-Bit-Python)")
+            elif sys.platform == "darwin":
+                self._status(False, "Hamlib nicht gefunden (Terminal: brew install hamlib)")
+            elif sys.platform.startswith("linux"):
+                self._status(False, "Hamlib nicht gefunden (Terminal: sudo apt install libhamlib4)")
             else:
                 self._status(False, "Hamlib nicht gefunden (Ordner hamlib-win64 fehlt)")
             return False

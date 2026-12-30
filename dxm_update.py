@@ -45,6 +45,10 @@ REPO = REPO_NAMEN[-1]               # bis zur ersten Abfrage: der Name, der heut
 API = "https://api.github.com/repos/%s/%s" % (KONTO, REPO)
 RAW = "https://raw.githubusercontent.com/%s/%s" % (KONTO, REPO)
 AGENT = {"User-Agent": "DX-Expedition-Updater"}
+# Fertige App (PyInstaller: macOS-.app, Windows-Ordner mit .exe): Die Programmdateien sind eingepackt,
+# einzelne .py-Dateien zu ersetzen wirkt dort nicht (und würde die Signatur der Mac-App beschädigen).
+# Dann wird nur gemeldet, dass es eine neue Version gibt.
+APP = bool(getattr(sys, "frozen", False))
 
 
 def _projekt(name):
@@ -270,9 +274,12 @@ def neu_starten(fenster):
     unter Windows schon beim Start ab (v1.3.168 bis v1.3.180: das Programm schloss sich und kam nicht wieder)."""
     import subprocess
     from PyQt5.QtWidgets import QApplication
-    arg = [sys.executable] + [os.path.abspath(sys.argv[0])] + sys.argv[1:]
-    helfer = [sys.executable, "-c",
-              "import time, subprocess, sys; time.sleep(2); subprocess.Popen(sys.argv[1:])"] + arg
+    if APP:     # fertige App: sys.executable ist die App selbst; sie wartet auf Wunsch selbst die 2 Sekunden
+        helfer = [sys.executable] + [a for a in sys.argv[1:] if not a.startswith("--warten=")] + ["--warten=2"]
+    else:
+        arg = [sys.executable] + [os.path.abspath(sys.argv[0])] + sys.argv[1:]
+        helfer = [sys.executable, "-c",
+                  "import time, subprocess, sys; time.sleep(2); subprocess.Popen(sys.argv[1:])"] + arg
     flags = 0x00000008 | 0x00000200 if os.name == "nt" else 0     # DETACHED_PROCESS | NEW_PROCESS_GROUP
     umgebung = dict(os.environ)
     umgebung.pop("PYTHONFAULTHANDLER", None)
@@ -388,7 +395,8 @@ class Updater(QObject):
         self.bote.fertig.connect(self._ergebnis)
         self._von_hand = False
         self._laeuft = False
-        threading.Thread(target=reste_entfernen, daemon=True).start()
+        if not APP:
+            threading.Thread(target=reste_entfernen, daemon=True).start()
         if app.E.m.get("UpdateBeimStart", True):
             QTimer.singleShot(8000, lambda: self.pruefen(False))
 
@@ -419,4 +427,15 @@ class Updater(QObject):
                                         "Du hast die aktuelle Version (v%s)." % info.get("hier"))
             return
         log("Update verfügbar: v%s (hier v%s)" % (info["version"], info["hier"]))
+        if APP:
+            box = QMessageBox(self.app)
+            box.setWindowTitle("Update")
+            box.setIcon(QMessageBox.Information)
+            box.setTextFormat(Qt.RichText)
+            box.setText("Auf GitHub gibt es eine neue Version: <b>v%s</b> (hier v%s).<br><br>"
+                        "Diese App aktualisiert sich nicht selbst. Die neue Version gibt es auf "
+                        "<a href=\"https://github.com/%s/%s\">github.com/%s/%s</a>."
+                        % (_esc(info["version"]), _esc(info["hier"]), KONTO, REPO, KONTO, REPO))
+            box.exec_()
+            return
         UpdateFenster(self.app, info).exec_()

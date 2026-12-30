@@ -4,7 +4,10 @@
 1. Bibliothek holen:   git clone https://github.com/lquesada/lq_lib
 2. Linux:    python bauen_lq.py <Ordner lq_lib> g++ build/linux
    Windows:  python bauen_lq.py <Ordner lq_lib> x86_64-w64-mingw32-g++-posix build/win
+   macOS:    python3 bauen_lq.py <Ordner lq_lib> clang++ build/mac
 Die Windows-Fassung wird statisch gebunden und braucht keine weiteren DLLs.
+Ein viertes Argument gibt zusätzliche Linker-Schalter, z. B. "-static -s" für eine Linux-Fassung,
+die auf jeder Distribution läuft (packaging/build_linux.sh).
 """
 import glob
 import os
@@ -27,6 +30,8 @@ win = "mingw" in cxx
 exe = os.path.join(aus, "dxm_lq" + (".exe" if win else ""))
 cmd = [cxx, "-O2", "-std=c++17", "-I" + os.path.join(lib, "include"), "-I" + QUELLE] + quellen + ["-o", exe]
 cmd += ["-static", "-s"] if win else ["-lpthread"]
+if len(sys.argv) > 4:
+    cmd += sys.argv[4].split()
 r = subprocess.run(cmd, capture_output=True, text=True)
 fehler = [z for z in r.stderr.splitlines() if "error" in z.lower() or "undefined" in z.lower()]
 if r.returncode:

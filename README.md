@@ -128,6 +128,47 @@ Verknüpfung und die beiden Startdateien mit dem früheren Namen können dann ge
 Die eigenen Einstellungen liegen in `%APPDATA%`, nicht im Programmordner.
 Ein Update ist also einfach: neue Dateien über die alten kopieren.
 
+## Fertige Apps (Windows, macOS und Linux)
+
+Unter **Releases** gibt es das Programm auch fertig eingepackt – Python muss dafür nicht installiert sein:
+
+- **Windows:** `DX-Expedition-<Version>-Windows-x64.zip` entpacken und
+  `DX Expedition.exe` starten. Hamlib und Decoder sind dabei.
+- **macOS** (Apple Silicon, ab macOS 15): `DX-Expedition-<Version>-macOS-arm64.dmg` öffnen und
+  die App nach „Programme“ ziehen. Die App ist nicht von Apple beglaubigt: beim ersten Start mit
+  **Rechtsklick → Öffnen** starten (oder Systemeinstellungen → Datenschutz & Sicherheit → „Trotzdem öffnen“).
+  Beim ersten Empfang fragt macOS nach dem Mikrofon – das ist die Soundkarte des Funkgeräts, bitte erlauben.
+- **Linux** (x86_64, glibc 2.35 oder neuer: Ubuntu 22.04+, Mint 21+, Debian 12+, Fedora 36+ …):
+  `DX-Expedition-<Version>-Linux-x86_64.tar.gz` entpacken, im Ordner `DX Expedition` die Datei
+  `DX Expedition` starten; `./ins-menue.sh` trägt das Programm ins Menü ein. Hamlib und Decoder sind dabei.
+
+Für die Betriebsarten außer FT8, LQ8, JS8 und JTTY braucht es weiterhin ein installiertes WSJT-X (unter macOS
+`wsjtx.app` im Ordner „Programme“, unter Linux das Paket `wsjtx`). Die fertigen Apps aktualisieren sich nicht selbst; sie melden nur, dass es eine
+neue Version gibt.
+
+**macOS im Überblick:** Soundkarte über CoreAudio, CAT über Hamlib (z. B. IC-705 an `/dev/cu.usbmodem…`),
+Sprachausgabe mit den Mac-Stimmen (`say`), Kennwörter und API-Schlüssel (QRZ.com, LoTW, Cloudlog) im
+Schlüsselbund, Uhr stellen mit `sntp`. Die Einstellungen liegen in `~/.local/share/DX Expedition`.
+
+**Linux im Überblick:** Soundkarte über PortAudio (ALSA); auf einem Desktop mit PulseAudio oder PipeWire
+die Einträge „PulseAudio: …“ wählen, z. B. „PulseAudio: USB Audio CODEC …“. CAT über Hamlib (IC-705 an
+`/dev/serial/by-id/usb-Icom_Inc._IC-705_…-if00`; der Benutzer muss in der Gruppe `dialout` sein).
+Sprachausgabe mit espeak-ng oder Piper, Hinweistöne über `pw-play`/`paplay` (MP3 unter Ubuntu 22.04 mit
+`mpg123`), Kennwörter im Schlüsselbund des Desktops über `secret-tool` (Paket `libsecret-tools`). Die Uhr stellt
+Linux selbst; das Programm gleicht eine Abweichung auch ohne Rechte aus. Einstellungen in
+`~/.local/share/DX Expedition`. Mehr in `packaging/LIESMICH-Linux.txt` (liegt auch der App bei).
+
+**Selbst bauen:** `packaging/build_mac.sh` (braucht `brew install gcc fftw hamlib python@3.12`),
+`packaging\build_windows.ps1` (braucht Python 3) bzw. `packaging/build_linux.sh` (auf Ubuntu 22.04; holt
+die nötigen Pakete selbst mit apt). Aus dem Quelltext starten geht auf dem Mac und unter Linux mit
+`pip install "PyQt5==5.15.11" numpy sounddevice` und `python3 dxmonitor.py` (unter Linux zusätzlich
+`sudo apt install libportaudio2 libhamlib4`; PyQt5 5.15.12 und 5.15.13 stürzen unter Linux beim ersten Fenster ab).
+
+**Automatisch bei GitHub:** `.github/workflows/apps.yml` baut alle drei Apps bei jedem Push (zum Herunterladen
+unter *Actions* → Lauf → *Artifacts*). Ein Tag `v<Version>` (z. B. `v1.3.181`) legt zusätzlich ein Release mit
+.dmg, .zip und .tar.gz an; ein Tag mit Zusatz (z. B. `v1.3.181-test1`) wird ein Pre-Release. Der Tag muss zu `version.py`
+passen.
+
 ## Wichtige Hinweise
 
 - **Funkbetrieb:** Verantwortlich für jede Aussendung ist der Inhaber des Rufzeichens.
