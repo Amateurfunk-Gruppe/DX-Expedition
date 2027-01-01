@@ -124,6 +124,9 @@ class SendeSchutz:
     def alc(self, werte):
         if self._start is None or werte.get("alc") is None:
             return
+        cw = getattr(self.app, "cwFlaeche", None)
+        if cw is not None and cw.funk_an():
+            return                  # CW über den Keyer im Funkgerät: der Pwr-Regler (Ton) hat damit nichts zu tun
         self._alc.append((time.time(), float(werte["alc"])))
 
     def ziel(self):

@@ -992,12 +992,16 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, FreiSteuerung, Rufze
     # ---------- Betriebsarten (FT8, FT4, MSK144, Q65, JT65, JT9, JT4, FST4, FST4W, WSPR) ----------
     MODUS_FARBE = dict(dxm_modi.FARBE)
     # zweite Spalte der Betriebsarten-Knöpfe, rechts neben H, FT8 … JT65 (Zeile für Zeile)
-    MODUS_SPALTE2 = ("JTTY", "PSK31", "RTTY", "SSTV", "JT9", "JT4", "FST4", "FST4W", "WSPR")
+    MODUS_SPALTE2 = ("JTTY", "PSK31", "RTTY", "SSTV", "JT9", "JT4", "FST4", "FST4W", "WSPR", "APRS")
+    MODUS_SPALTE3 = ("PSK63", "PSK125", "HELL", "OLIVIA", "CONTESTIA", "MT63", "MFSK", "THOR", "DOMINOEX")
+    MODUS_UNTEN1 = ("CW",)                          # kommt unten an die erste Spalte
+    MODUS_KURZ = {"CONTESTIA": "CONT", "DOMINOEX": "DOMEX"}      # Aufschrift, wo der Name für den Knopf zu lang ist
 
     def _modus_knoepfe2(self):
-        """Knöpfe für die Betriebsarten der zweiten Spalte anlegen; ihren Platz bekommen sie in _linke_spalte_umbauen."""
-        for name in self.MODUS_SPALTE2:
-            b = QPushButton(name, self.ft4Button.parentWidget())
+        """Knöpfe für die Betriebsarten der zweiten und dritten Spalte (und den zehnten der ersten) anlegen; ihren Platz
+        bekommen sie in _linke_spalte_umbauen."""
+        for name in self.MODUS_SPALTE2 + self.MODUS_SPALTE3 + self.MODUS_UNTEN1:
+            b = QPushButton(self.MODUS_KURZ.get(name, name), self.ft4Button.parentWidget())
             b.hide()
             setattr(self, name.lower() + "Button", b)
 
@@ -1016,8 +1020,8 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, FreiSteuerung, Rufze
 
     def _modus_knopfbreite(self):
         """Alle Betriebsarten-Knöpfe gleich breit – und nur so breit, wie die längste Aufschrift braucht.
-        Den Platz für die zweite Spalte gibt der Block mit Frequenz, DX-Rufzeichen und Uhr ab: Er ist breiter, als
-        sein Inhalt braucht. Rechts davon bleibt alles, wo es ist."""
+        Den Platz für die zweite und dritte Spalte gibt der Block mit Frequenz, DX-Rufzeichen und Uhr ab: Er ist
+        breiter, als sein Inhalt braucht. Rechts davon bleibt alles, wo es ist."""
         from PyQt5.QtWidgets import QSizePolicy
         knoepfe = [getattr(self, n, None) for n in ["houndButton"] + list(self.MODUS_KNOPF.values())]
         knoepfe = [b for b in knoepfe if b is not None]
@@ -1026,7 +1030,7 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, FreiSteuerung, Rufze
         breite = max(b.fontMetrics().horizontalAdvance(b.text().replace("&", "")) for b in knoepfe) + 12
         for b in knoepfe:
             b.setFixedWidth(breite)
-        mehr = 2 * breite + 5 - self.ft2Button.sizeHint().width()      # so viel breiter als die eine Spalte von früher
+        mehr = 3 * breite + 10 - self.ft2Button.sizeHint().width()     # so viel breiter als die eine Spalte von früher
         if mehr > 0:
             # Die Uhr bestimmte bisher die Mindestbreite des Blocks. Sie darf um dieses Stück schmaler werden
             # (ihre Schrift passt sich an, falls das Feld einmal schmaler ist als der Text).
@@ -1046,7 +1050,10 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, FreiSteuerung, Rufze
     MODUS_KNOPF = {"FT8": "ft8Button", "FT4": "ft4Button", "FT2": "ft2Button", "LQ8": "lq8Button", "JS8": "js8Button",
                    "MSK144": "msk144Button", "Q65": "q65Button", "JT65": "jt65Button", "JTTY": "jttyButton",
                    "PSK31": "psk31Button", "RTTY": "rttyButton", "SSTV": "sstvButton", "JT9": "jt9Button", "JT4": "jt4Button",
-                   "FST4": "fst4Button", "FST4W": "fst4wButton", "WSPR": "wsprButton"}
+                   "FST4": "fst4Button", "FST4W": "fst4wButton", "WSPR": "wsprButton", "APRS": "aprsButton",
+                   "PSK63": "psk63Button", "PSK125": "psk125Button", "HELL": "hellButton", "OLIVIA": "oliviaButton",
+                   "CONTESTIA": "contestiaButton", "MT63": "mt63Button", "MFSK": "mfskButton", "THOR": "thorButton",
+                   "DOMINOEX": "dominoexButton", "CW": "cwButton"}
 
     def _rr73_umschalten(self):
         """Doppelklick auf Tx4 (Knopf oder Auswahlpunkt) wechselt zwischen RRR und RR73 – wie WSJT-X."""
@@ -1124,11 +1131,22 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, FreiSteuerung, Rufze
         self.lq8Button.setToolTip("Betriebsart LQ8 (15 s, QSO in vier Schritten) – lq8.org")
         self.js8Button.setToolTip("Betriebsart JS8 (freier Text wie in JS8Call)")
         self.jttyButton.setToolTip("JTTY: schreiben wie in RTTY, aber für schwache Signale (neu in WSJT-X 3.2)")
-        self.psk31Button.setToolTip("PSK31: schreiben von Hand, sehr schmales Signal.\n"
-                                    "PSK63 und PSK125 (schneller): Menü Modus oder die Auswahl im Schreibfenster.")
-        self.rttyButton.setToolTip("RTTY: Funkfernschreiben, 45 Baud, 170 Hz Shift.\n"
-                                   "Hellschreiber (HELL), Olivia, Contestia, MT63, MFSK, THOR, DominoEX, CW und APRS:\n"
-                                   "Menü Modus oder die Auswahl im Schreibfenster.")
+        self.psk31Button.setToolTip("PSK31: schreiben von Hand, sehr schmales Signal.")
+        self.rttyButton.setToolTip("RTTY: Funkfernschreiben, 45 Baud, 170 Hz Shift.")
+        for name, tipp in (("psk63", "PSK63: wie PSK31, doppelt so schnell."),
+                           ("psk125", "PSK125: wie PSK31, viermal so schnell."),
+                           ("hell", "Hellschreiber (Feld-Hell): der Text kommt als Bildstreifen."),
+                           ("olivia", "Olivia: schreiben von Hand, sehr robust bei schwachen Signalen."),
+                           ("contestia", "Contestia: wie Olivia, doppelt so schnell, nur Großbuchstaben."),
+                           ("mt63", "MT63: schreiben von Hand, sehr robust gegen Störungen und Schwund."),
+                           ("mfsk", "MFSK: schreiben von Hand mit vielen Tönen (MFSK16 und andere)."),
+                           ("thor", "THOR: schreiben von Hand, verträgt ungenaue Abstimmung."),
+                           ("dominoex", "DominoEX: schreiben von Hand, verträgt ungenaue Abstimmung."),
+                           ("aprs", "APRS (Packet Radio, AX.25): Standort, Status und Nachrichten."),
+                           ("cw", "CW (Morsetelegrafie) mit eigener Bedienfläche.")):
+            b = getattr(self, name + "Button", None)
+            if b is not None:
+                b.setToolTip(tipp)
         self.sstvButton.setToolTip("SSTV: Bilder empfangen und senden")
         if getattr(self, "actionEcho", None) is not None:
             self.actionEcho.setEnabled(False)
@@ -1307,7 +1325,8 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, FreiSteuerung, Rufze
         for m, n in self.MODUS_KNOPF.items():
             b = getattr(self, n, None)
             if b is not None:
-                b.setStyleSheet(an if m in (mode, dxm_modi.FAMILIE.get(mode)) else "")
+                # die Familie (PSK31 für PSK63/PSK125) leuchtet nur, wenn die Betriebsart keinen eigenen Knopf hat
+                b.setStyleSheet(an if m == mode or (m == dxm_modi.FAMILIE.get(mode) and mode not in self.MODUS_KNOPF) else "")
         a = getattr(self, "action" + mode, None)
         if a is not None:
             a.setChecked(True)
@@ -3209,6 +3228,8 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, FreiSteuerung, Rufze
         beide.setSpacing(5)
         beide.addLayout(teile["verticalLayout_15"])
         beide.addLayout(zweite)
+        dritte = QVBoxLayout()                      # dritte Spalte: die Schreib-Betriebsarten ab 1.3.190
+        beide.addLayout(dritte)
         reihe.addLayout(beide)
         spalte.addLayout(reihe, 1)
         gl.addLayout(spalte, 0, 2, 3, 2)
@@ -3225,17 +3246,24 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, FreiSteuerung, Rufze
             w = it.widget()
             if w is not None:
                 w.setSizePolicy(w.sizePolicy().horizontalPolicy(), QSizePolicy.Expanding)
-                w.setMinimumHeight(26)
+                w.setMinimumHeight(22)              # zehn Zeilen statt neun in derselben Höhe
                 w.setMaximumHeight(46)
         zweite.setSpacing(5)
-        for name in self.MODUS_SPALTE2:
-            w = getattr(self, name.lower() + "Button", None)
-            if w is not None:
-                w.setSizePolicy(w.sizePolicy().horizontalPolicy(), QSizePolicy.Expanding)
-                w.setMinimumHeight(26)
-                w.setMaximumHeight(46)
-                zweite.addWidget(w)
-                w.show()
+        dritte.setSpacing(5)
+        for lay, namen in ((knoepfe, self.MODUS_UNTEN1), (zweite, self.MODUS_SPALTE2), (dritte, self.MODUS_SPALTE3)):
+            for name in namen:
+                w = getattr(self, name.lower() + "Button", None)
+                if w is not None:
+                    w.setSizePolicy(w.sizePolicy().horizontalPolicy(), QSizePolicy.Expanding)
+                    w.setMinimumHeight(22)
+                    w.setMaximumHeight(46)
+                    lay.addWidget(w)
+                    w.show()
+        leer = _QWidget()                           # dritte Spalte: der zehnte Platz bleibt frei, die Zeilen bleiben bündig
+        leer.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
+        leer.setMinimumHeight(22)
+        leer.setMaximumHeight(46)
+        dritte.addWidget(leer)
         self._modus_knopfbreite()
 
     def _freq_schrift(self, px):

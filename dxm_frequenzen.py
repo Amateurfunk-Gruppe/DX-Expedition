@@ -94,8 +94,16 @@ def setzen(liste, region="ALL"):
     _region = region if region in REGIONEN else "ALL"
 
 
+# Die CW-Frequenzen stehen als Anzeige für „Ton über USB“ in der Liste (CW-Frequenz minus 700 Hz). Steht das Funkgerät
+# selbst auf CW, zeigt es die Sendefrequenz an – dann kommt dieser Zusatz (Hz) auf jede CW-Frequenz.
+CW_ZUSATZ = 0
+
+
 def aktiv():
-    return _liste if _liste is not None else standard()
+    liste = _liste if _liste is not None else standard()
+    if not CW_ZUSATZ:
+        return liste
+    return [dict(e, f=e["f"] + CW_ZUSATZ) if e["mode"] == "CW" else e for e in liste]
 
 
 def geaendert():

@@ -41,40 +41,56 @@ Entwickelt von Dietmar, DN9REH. Bis Version 1.3.165 hieß das Programm „WSJT-X
 - Fahne und Land neben jedem Rufzeichen, Info-Fenster zu jeder Zeile mit „Übernehmen“
 
 **JTTY, PSK31, PSK63, PSK125, RTTY, Hellschreiber, Olivia, Contestia, MT63, MFSK, THOR, DominoEX, CW, APRS und SSTV** (neu ab 1.3.179, PSK63 und PSK125 ab 1.3.190, Hellschreiber ab 1.3.192, Olivia und Contestia ab 1.3.193, MT63, MFSK, THOR und DominoEX ab 1.3.194, APRS ab 1.3.195, CW ab 1.3.196; bisher mit Testsignalen geprüft, noch nicht im Funkbetrieb)
-- Knöpfe in der zweiten Spalte neben FT8 bis JT65 (JTTY, PSK31, RTTY, SSTV) oder Menü Modus; die übrigen stehen im Menü Modus und in der Auswahl im Schreibfenster. Anstelle der Bandaktivität erscheint ein Schreib- bzw. Bildfenster.
+- Jede Betriebsart hat einen Knopf im Block links neben der Frequenz (drei Spalten; CONT = Contestia, DOMEX = DominoEX); dazu Menü Modus und die Auswahl im Schreibfenster. Anstelle der Bandaktivität erscheint ein Schreib- bzw. Bildfenster.
 - **Schreiben:** Text eingeben, Enter sendet sofort auf der Rx-Frequenz. Rechte Maustaste auf die Textknöpfe ändert sie.
   Doppelklick auf ein Rufzeichen im Text übernimmt es als DX Call. JTTY zeigt alle Stationen zwischen 200 und 2900 Hz.
-- **Hellschreiber (HELL, Feld-Hell):** Menü Modus oder die Auswahl im Schreibfenster. Die Schrift kommt als Bildstreifen an und
+- **Hellschreiber (HELL, Feld-Hell):** Knopf HELL, Menü Modus oder die Auswahl im Schreibfenster. Die Schrift kommt als Bildstreifen an und
   wird mit dem Auge gelesen – nichts wird dekodiert. Jede Zeile steht zweimal übereinander, eine davon ist immer vollständig.
   Eigene Aussendungen stehen in Rot im Streifen. Gesendet werden Großbuchstaben, Ziffern und Satzzeichen; das Rufzeichen der
   Gegenstation trägt man von Hand in „DX Call“ ein. Mausrad blättert zurück.
-- **Olivia und Contestia:** Menü Modus oder die Auswahl im Schreibfenster; daneben die Spielart (Töne/Bandbreite, z. B. 8/250) –
+- **Olivia und Contestia:** Knöpfe OLIVIA und CONT, Menü Modus oder die Auswahl im Schreibfenster; daneben die Spielart (Töne/Bandbreite, z. B. 8/250) –
   beide Stationen brauchen dieselbe. Für sehr schwache und gestörte Signale: Olivia 8/250 wird noch bei rund -11 dB fehlerfrei
   gelesen. Der Text erscheint einige Sekunden verzögert. Die Mitte des Signals liegt üblich 1500 Hz über der Arbeitsfrequenz;
   das Programm stellt die Rx-Frequenz beim Wechsel darauf. Gerechnet wird mit der Olivia-Bibliothek aus fldigi
   (decoder/dxm_olivia.exe). Contestia ist gut doppelt so schnell, kennt nur Großbuchstaben und reicht etwas weniger weit.
-- **MT63:** Menü Modus oder die Auswahl im Schreibfenster; daneben die Spielart (Bandbreite 500, 1000 oder 2000 Hz und
+- **MT63:** Knopf MT63, Menü Modus oder die Auswahl im Schreibfenster; daneben die Spielart (Bandbreite 500, 1000 oder 2000 Hz und
   Verschachtelung S kurz / L lang, ab Werk 500L). 64 Träger nebeneinander – klingt wie Rauschen, übersteht Schwund und
   Störträger, 5 bis 20 Zeichen je Sekunde. Die Gegenstation muss auf ein Achtel der Bandbreite genau abgestimmt sein.
   Kurze Durchgänge kommen nur in den langen Spielarten (L) sicher an. Gerechnet wird mit dem MT63-Kern aus fldigi
   (decoder/dxm_mt63.exe).
-- **MFSK, THOR und DominoEX:** Menü Modus oder die Auswahl im Schreibfenster; daneben die Geschwindigkeit (MFSK 8, 16, 32, 64;
+- **MFSK, THOR und DominoEX:** Knöpfe MFSK, THOR und DOMEX, Menü Modus oder die Auswahl im Schreibfenster; daneben die Geschwindigkeit (MFSK 8, 16, 32, 64;
   THOR und DominoEX 4, 8, 16). Ein Ton, der zwischen eng benachbarten Tonhöhen springt. MFSK und THOR haben eine
   Fehlerkorrektur (MFSK16 und THOR16 werden noch bei rund -8 dB fehlerfrei gelesen), DominoEX nicht – dort fehlt öfter der
   Anfang einer Sendung. MFSK verlangt genaues Abstimmen (wenige Hz), THOR und DominoEX verzeihen 50 Hz. Gerechnet wird mit
   den Betriebsarten aus fldigi (decoder/dxm_fldigi.exe); die Spielarten 5, 11 und 22 und die Bildübertragung fehlen.
-- **CW (Morsetelegrafie):** Menü Modus oder die Auswahl im Schreibfenster; daneben das eigene Gebetempo (10 bis 40 WpM).
-  Empfang mit dem Decoder der CW-Konsole: Er liest die Station auf der Rx-Frequenz (beim Wechsel nach CW 700 Hz), erkennt
-  ihr Tempo selbst (5 bis 50 WpM) und kommt mit Handtastung zurecht. Mit „Frequenz nachziehen“ sucht er bis 150 Hz neben
-  der Rx-Frequenz und folgt der Station; ohne bleibt er genau dort (dicht belegtes Band) – die Rx-Frequenz muss dann auf
-  20 Hz stimmen. Die Rauschsperre stellt hier die Empfindlichkeit des Decoders. Fehlerfrei bis etwa -3 dB Rauschabstand
-  (bezogen auf 2500 Hz), darunter nehmen die Fehler schnell zu; die zweite Stufe der CW-Konsole für sehr schwache Signale
-  (DeepCW) ist nicht dabei. Senden: Der Text aus der Eingabezeile wird als getasteter Ton gegeben, das Funkgerät bleibt
-  in USB wie bei FT8 – in der Luft ist das ein gewöhnliches CW-Signal auf Arbeitsfrequenz + Ton. Eingetragen sind die
-  CW-Aktivitätszentren der IARU Region 1, jeweils 700 Hz tiefer (28,0543 MHz + 700 Hz Ton = 28,055 MHz). Wie bei FT8
-  ohne ALC-Ausschlag aussteuern, sonst entstehen Tastklicks und Nebentöne. Mit „Frequenz nachziehen“ wird genau auf dem
-  Ton der Gegenstation geantwortet. Betriebszeichen in spitzen Klammern (`<AR>`, `<SK>`, `<KN>`); „ß“ wird als SS gegeben.
-- **APRS (Packet Radio, AX.25):** Menü Modus oder die Auswahl im Schreibfenster; daneben 1200 Baud (UKW in FM: 144,800 MHz,
+- **CW (Morsetelegrafie):** Knopf CW oder Menü Modus → CW. In CW steht an der Stelle von Bandaktivität und Rx-Frequenz eine eigene
+  Bedienfläche nach dem Vorbild der CW-Konsole; der untere Block des Hauptfensters (DX Call, Tx-Felder, Automatik) macht
+  ihr Platz, Bandknöpfe und die Knopfzeile bleiben, die Betriebsarten stehen als Knopfzeile in der Fläche.
+  *Kopf:* die Frequenz mit dem Dreieck, links das Feld **CW/USB**, rechts **FIL**; Kacheln für Tempo, Signal, Tastung
+  (Maschine, Paddle, Bug, Handtaste) und „QSO?“ der Station, die gerade zu hören ist; das S-Meter.
+  *Links:* Empfang und Klartext nebeneinander (der Klartext schreibt Abkürzungen und Q-Gruppen als Satz aus; GOOGLE
+  übersetzt im Browser), darunter Senden: Vorschau, Eingabe (Enter sendet, Esc bricht ab), **F1 bis F11** (Klick oder
+  F-Taste sendet sofort, rechte Maustaste ändert den Knopf; Platzhalter `{MYCALL} {CALL} {RST} {NAME} {QTH} {MYNAME}
+  {MYQTH} {MYLOC} {GM}`), die QSO-Felder, „Neues QSO“, „LOGGEN“ und „Meine Angaben“. „KLARTEXT → CW“ setzt deutsch
+  Geschriebenes in die üblichen Abkürzungen.
+  *Mitte:* Gesendet; Kacheln Zustand, BK-IN (Klick: SEMI, FULL, AUS), SWR, Keyer (Klick: Tempo 10 bis 40 WpM).
+  *Rechts:* Gegenstation mit „Übernehmen“ (Rufzeichen, Rapport, Name, QTH in die QSO-Felder) und „QRZ“; der Decoder mit
+  REACQUIRE, Filterbild, den Reglern Empfindlichkeit, Breite und Glätte, AUTO (Tempo nachführen), BERICHTIGEN, MITSCHNITT
+  (die letzten 60 s als WAV in den Datenordner) und den Kacheln LOCK, PITCH und AFC.
+  **Funkgerät in CW (Feld „CW“):** Beim Wechsel nach CW stellt das Programm das Funkgerät auf CW – mit dem gewählten
+  Filter (FIL1 bis FIL3), BK-IN und Tempo – und beim Verlassen zurück auf die Betriebsart von vorher. Gegeben wird über
+  den Keyer im Funkgerät (Hamlib `send_morse`; bei Icom CI-V 0x17), über die Soundkarte geht dabei nichts hinaus. Die
+  Anzeige ist dann die Sendefrequenz (28,055 MHz), der Decoder liest auf dem CW-Ton des Funkgeräts (IC-7300 ab Werk
+  600 Hz). Ein Klick auf PITCH zieht das Funkgerät so nach, dass die Station genau auf dem CW-Ton liegt. Ohne BK-IN gibt
+  das Funkgerät nur den Mithörton. Die Sendeleistung bestimmt in CW allein der Regler am Funkgerät.
+  **Ton über USB (Feld „USB“):** wie bis 1.3.197 – das Funkgerät bleibt in USB, der Text geht als getasteter Ton über
+  die Soundkarte hinaus, die Anzeige steht 700 Hz unter der Sendefrequenz (28,0543 MHz + 700 Hz Ton = 28,055 MHz). So
+  arbeitet das Programm auch ohne Funkgerät-Steuerung, über Ham Radio Deluxe und mit Funkgeräten, die über die Steuerung
+  kein CW geben können. Wie bei FT8 ohne ALC-Ausschlag aussteuern.
+  Decoder: der eigene der CW-Konsole (5 bis 50 WpM, Handtastung), fehlerfrei bis etwa -3 dB Rauschabstand (bezogen auf
+  2500 Hz). Aus der CW-Konsole noch nicht dabei: Stationsliste mit Mehrfach-Decoder, SEMI-QSO, Mithörton am PC und die
+  zweite Decoder-Stufe DeepCW. Betriebszeichen in spitzen Klammern (`<AR>`, `<SK>`, `<KN>`).
+- **APRS (Packet Radio, AX.25):** Knopf APRS, Menü Modus oder die Auswahl im Schreibfenster; daneben 1200 Baud (UKW in FM: 144,800 MHz,
   432,500 MHz – das Funkgerät selbst auf FM stellen) oder 300 Baud (Kurzwelle in SSB, Mitte der beiden Töne 1700 Hz).
   Jedes Paket erscheint als Zeile: wer, über welchen Umsetzer, was – Standort mit Locator, Entfernung und Richtung,
   Status, Nachricht, Wetter, Objekt; Unbekanntes bleibt, wie es gesendet wurde. Gelesen werden auch die gepackte

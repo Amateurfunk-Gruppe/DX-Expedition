@@ -3,6 +3,64 @@ DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.3.199  (01.01.2027 17:25)
+  - Knopfblock der Betriebsarten: jetzt drei Spalten mit zehn Zeilen – jede der 28 Betriebsarten hat einen Knopf.
+    Die bisherigen 18 Knöpfe bleiben an ihrem Platz; unten an die erste Spalte kommt CW, unten an die zweite APRS.
+    Neue dritte Spalte: PSK63, PSK125, HELL, OLIVIA, CONT (Contestia), MT63, MFSK, THOR, DOMEX (DominoEX). Jeder
+    neue Knopf hat einen Hinweistext. Menü Modus und die Auswahl im Schreibfenster bleiben.
+  - Der Platz dafür: Die Knöpfe sind etwas niedriger (zehn Zeilen in der Höhe von neun), der Block mit Frequenz,
+    DX Call und Uhr gibt die Breite einer Spalte ab. Bei einem 1920 breiten Fenster bleiben die Ziffern der
+    Frequenz gleich groß; bei 1366 Breite werden sie kleiner.
+  - Gewählt leuchtet nur noch der Knopf der Betriebsart selbst – bei PSK63 und PSK125 nicht mehr zusätzlich PSK31.
+  - CW-Bedienfläche: Die Zeile „Betriebsart“ trägt jetzt alle 28 Betriebsarten – in einer Zeile, bei schmalem
+    Fenster in zwei.
+
+v1.3.198  (01.01.2027 17:13)
+  - CW: eigene Bedienfläche nach dem Vorbild der CW-Konsole. In der Betriebsart CW steht sie an der Stelle von
+    Bandaktivität und Rx-Frequenz; der untere Block (DX Call, Tx-Felder, Automatik, Knopfblock) macht ihr Platz,
+    Bandknöpfe und die Knopfzeile darunter bleiben. Die Betriebsarten stehen als Knopfzeile in der Fläche. In
+    jeder anderen Betriebsart sieht das Fenster aus wie bisher.
+  - CW-Fläche, Kopf: die Frequenzanzeige mit dem Dreieck, links das Feld CW/USB, rechts FIL; darunter Band,
+    Frequenz und der Zustand des Funkgeräts. Kacheln für die Station, die gerade zu hören ist: WPM, SNR, Tastung
+    (Maschine, Paddle, Bug, Handtaste – aus den gemessenen Zeiten) und „QSO?“ (Einschätzung aus Signal, Tastung,
+    Tempo und Lesbarkeit). Das S-Meter sitzt in CW in dieser Zeile (nicht, wenn es als eigenes Fenster eingestellt
+    ist).
+  - CW-Fläche, links: Empfang und Klartext nebeneinander – der Klartext schreibt Abkürzungen und Q-Gruppen als
+    Satz aus. CLEAR, KOPIEREN, ÜBERSETZEN (Klartext ein/aus), GOOGLE (der gehörte Text im Browser). Darunter
+    Senden: Vorschau, Eingabe (Enter sendet, Esc bricht ab), F1 bis F11 (Klick oder F-Taste sendet sofort; rechte
+    Maustaste ändert Aufschrift und Text; Platzhalter {MYCALL} {CALL} {RST} {NAME} {QTH} {MYNAME} {MYQTH} {MYLOC}
+    {GM}), QSO-Felder CALL, RST ges., RST empf., NAME, QTH, „Neues QSO“, „LOGGEN“ (Name ins Logbuch, QTH als
+    Kommentar) und „Meine Angaben“ (eigener Name und Standort). „KLARTEXT → CW“ setzt deutsch Geschriebenes in die
+    üblichen Abkürzungen. Fehlt für einen Textknopf ein Wert (z. B. CALL), geht nichts hinaus und die Statuszeile
+    sagt, was fehlt.
+  - CW-Fläche, Mitte und rechts: Gesendet; Kacheln Zustand, BK-IN (Klick: SEMI → FULL → AUS), SWR, Keyer (Klick:
+    Tempo). Gegenstation mit „Übernehmen“ (Rufzeichen, Rapport, Name und QTH aus dem Gehörten in die QSO-Felder)
+    und „QRZ“. Decoder: REACQUIRE, Filterbild (Spektrum um die Tonhöhe, Ton der Station, Filterbreite), Regler
+    Empfindlichkeit, Breite und Glätte, AUTO (Tempo nachführen), BERICHTIGEN (im Klartext), MITSCHNITT (die
+    letzten 60 s als WAV in den Datenordner, Unterordner „CW-Mitschnitte“), Kacheln LOCK, PITCH und AFC (Klick:
+    ein/aus).
+  - CW: Das Funkgerät schaltet jetzt auf CW. Beim Wechsel nach CW stellt das Programm das Funkgerät auf CW (Filter
+    FIL1, mit Klick auf FIL: FIL2, FIL3), schaltet BK-IN auf SEMI und setzt das Tempo; beim Verlassen kommt die
+    Betriebsart von vorher mit ihrer Filterbreite zurück (z. B. USB-D). Gegeben wird über den Keyer im Funkgerät
+    (Hamlib send_morse), in Stücken zu höchstens 20 Zeichen – das nächste, wenn das vorige gegeben ist. „Stopp“,
+    Esc, „Tx anhalten“ und der SWR-Wächter halten den Keyer an. Über die Soundkarte geht dabei nichts hinaus; der
+    ALC-Regler lässt den Pwr-Regler in CW in Ruhe.
+  - CW mit dem Funkgerät in CW: Die Anzeige ist die Sendefrequenz (28.055,00 statt 28.054,30), auch in der
+    Band-Liste und im Logbuch. Der Decoder liest auf dem CW-Ton, den das Funkgerät meldet (IC-7300 ab Werk 600
+    Hz). Ein Klick auf die Kachel PITCH zieht das Funkgerät so nach, dass die gefasste Station genau auf dem
+    CW-Ton liegt – dann wird genau auf ihrer Frequenz gesendet. „Abstimmen“ gibt in CW keinen Ton über die
+    Soundkarte, sondern einen Hinweis.
+  - CW: Das Feld links neben der Frequenz schaltet zwischen „CW“ (Funkgerät in CW, Keyer im Funkgerät) und „USB“
+    (wie bis 1.3.197: Funkgerät bleibt in USB, getasteter Ton über die Soundkarte, Anzeige 700 Hz unter der
+    Sendefrequenz). Die Wahl wird gemerkt. Ohne eingestelltes Funkgerät und über Ham Radio Deluxe bleibt es beim
+    Ton; nimmt ein Funkgerät die Betriebsart CW nicht an oder kann es über die Steuerung kein CW geben, stellt das
+    Programm von selbst auf den Ton um und nennt den Grund.
+  - Aus der CW-Konsole übernommen (unverändert bis auf die Modulnamen, Stand 1.0.178): Klartext deutsch/englisch,
+    Berichtigen, Klartext → CW, Tastungs-Erkennung, Einschätzung „QSO?“, Nachziehen. Noch nicht dabei:
+    Stationsliste mit Mehrfach-Decoder, SEMI-QSO, Mithörton am PC, DeepCW.
+  - Nicht am Funkgerät erprobt: Das Umschalten auf CW, Filter, BK-IN, Tempo und das Geben über den Keyer sind mit
+    einer Funkgerät-Attrappe geprüft, die jeden Aufruf mitschreibt – nicht mit einem IC-7300.
+
 v1.3.197  (01.01.2027 16:17)
   - Kasten „Automatik“ im Hauptfenster: zwei neue Zeilen „AutoCall“ und „Wait & Pounce“, jede mit einem Haken
     „an“ und einem Knopf „Einstellen …“. Es sind dieselben Schalter wie im Menü Werkzeuge – Haken und Menüpunkt

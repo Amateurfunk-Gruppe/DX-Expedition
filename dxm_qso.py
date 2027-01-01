@@ -885,6 +885,8 @@ class SendeSteuerung:
         dock = self._smeter_dock_layout()
         if dock is not None:
             dock.removeWidget(self.smeter)
+        if getattr(self, "cwFlaeche", None) is not None:
+            self.cwFlaeche.smeterPlatz.removeWidget(self.smeter)
         lay = self.smeterFenster.layout()
         lay.removeWidget(self.smeter)
 
@@ -966,7 +968,18 @@ class SendeSteuerung:
         try:
             self.smeter.schwebend = sichtbar and platz == "fenster"
             self.smeter.setToolTip(self.smeter._tipp_schwebend if self.smeter.schwebend else self.smeter._tipp)
-            if sichtbar and platz == "fenster":
+            cw = getattr(self, "cwFlaeche", None)
+            if sichtbar and platz != "fenster" and cw is not None and cw.aktiv:
+                # CW-Bedienfläche: der untere Block ist weg – das S-Meter sitzt in ihrer Kopfzeile
+                self._smeter_geo_merken()
+                self.smeterFenster.hide()
+                if cw.smeterPlatz.indexOf(self.smeter) < 0:
+                    self._smeter_loesen()
+                    self.smeter.setMinimumSize(200, 96)
+                    self.smeter.setMaximumSize(340, 120)
+                    cw.smeterPlatz.addWidget(self.smeter)
+                self.smeter.show()
+            elif sichtbar and platz == "fenster":
                 if self.smeter.parent() is not self.smeterFenster:
                     self._smeter_loesen()
                     self.smeterFenster.layout().addWidget(self.smeter)
@@ -1014,6 +1027,8 @@ class SendeSteuerung:
                 self.smeterFenster.hide()
                 self.smeter.hide()
                 self.labUTC.show()
+            if cw is not None and cw.aktiv:
+                self.labUTC.hide()                  # CW-Bedienfläche: der untere Block ist weg, die Uhr steht oben
         finally:
             self._smeter_intern = False
 
@@ -1398,6 +1413,12 @@ class SendeSteuerung:
 
     def _abstimmen(self, an):
         self._benutzer()
+        cw = getattr(self, "cwFlaeche", None)
+        if an and cw is not None and cw.funk_an():
+            self.tuneButton.setChecked(False)
+            self.status("Das Funkgerät steht auf CW: zum Abstimmen bitte die Taste am Funkgerät nehmen "
+                        "(oder das Feld „CW“ neben der Frequenz auf „USB“ stellen).", 12000)
+            return
         if an:
             if self.sender.laeuft():
                 self.sender.anhalten()
@@ -2510,6 +2531,8 @@ class SendeSteuerung:
         on = q.get("on") or jetzt
         dial = q.get("dial") or self.dial
         tx = q.get("tx") or self.TxFreqSpinBox.value()
+        if q.get("cw_funk"):
+            tx = 0                              # CW über das Funkgerät: die Anzeige ist schon die Sendefrequenz
         f_mhz = (dial if self.cfg_bool("LogDialFrequency") else dial + tx) / 1e6
         from dxmonitor import band_of
         rec = {"CALL": call, "GRIDSQUARE": q.get("grid") or self.dxGridEntry.text().strip().upper(), "MODE": adif_mode(getattr(self, "mode", "FT8"), self.spielart())[0], "SUBMODE": adif_mode(getattr(self, "mode", "FT8"), self.spielart())[1],
@@ -2521,6 +2544,9 @@ class SendeSteuerung:
                "TX_PWR": self.cfg("TxPower", ""), "COMMENT": "", "NAME": ""}
         if rec["SUBMODE"] == "LQ8":
             rec["COMMENT"] = "LQ8 digital mode - https://lq8.org"       # Kommentar laut lq8.org (Abschnitt ADIF)
+        if q.get("call") == call:                       # CW-Bedienfläche: Name und QTH aus den QSO-Feldern
+            rec["NAME"] = q.get("name") or rec["NAME"]
+            rec["COMMENT"] = q.get("comment") or rec["COMMENT"]
         ka = q.get("kontest", self.kontest()) if q.get("call") == call else self.kontest()
         nummer_x = None
         if ka:

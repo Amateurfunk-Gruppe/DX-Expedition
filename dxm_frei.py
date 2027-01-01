@@ -25,6 +25,7 @@ from PyQt5.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QGridLayout, QHB
                              QStackedWidget, QVBoxLayout, QWidget)
 
 import dxm_cw
+import dxm_cw_flaeche
 import dxm_fldigi
 import dxm_hell
 import dxm_i18n
@@ -113,8 +114,13 @@ class FreiEmpfang(QObject):
         self.guete = 0.0
         self.freq = 0.0
         self.wpm = 0.0                  # CW: Tempo der Gegenstation
+        self.cw = {}                    # CW: Lock, SNR, Tonhöhe, Filterbreite, Tastung der Station
+        self.cw_spek = None             # CW: Spektrum um die Tonhöhe (für das Filterbild)
+        self._ring = []                 # CW: die letzten Sekunden Ton (für MITSCHNITT)
+        self._ring_n = 0
         self._proc = None
-        self._e = {"f": 1500.0, "nachziehen": True, "sperre": 30, "umkehr": False, "arten": {m: v[1] for m, v in SPIELARTEN.items()}}
+        self._e = {"f": 1500.0, "nachziehen": True, "sperre": 30, "umkehr": False, "arten": {m: v[1] for m, v in SPIELARTEN.items()},
+                   "cw": dict(dxm_cw_flaeche.REGLER)}
         self._wartend = 0
         self._stumm = False
         threading.Thread(target=self._lauf, daemon=True).start()
@@ -137,6 +143,10 @@ class FreiEmpfang(QObject):
     def abbrechen(self):
         self.schlange.put(("schluss", None))
 
+    def cw_befehl(self, was, wert=None):
+        """CW: „suchen“ (REACQUIRE), „bruch“ (am Funkgerät wurde gedreht), „mitschnitt“ (Pfad der WAV-Datei)."""
+        self.schlange.put(("cw", (was, wert)))
+
     def ton(self, werte):
         """Aus dem Empfangs-Thread: neue Abtastwerte (array('h'))."""
         if self.mode and self._wartend < 12000 * 60:        # kommt der Rechner nicht nach: auslassen statt aufstauen
@@ -155,6 +165,8 @@ class FreiEmpfang(QObject):
                     self._umstellen(d)
                 elif art == "einst":
                     self._einst(d)
+                elif art == "cw":
+                    self._cw(*d)
                 elif art == "hand" and isinstance(self.modem, dxm_sstv.Empfang):
                     if self.modem.art is not None:
                         self.neu.emit(("sstv", self.modem.abbrechen()))
@@ -186,6 +198,8 @@ class FreiEmpfang(QObject):
             self.modem = hilfs_empfang(mode, e["arten"].get(mode), e["f"], e["sperre"], self.log)
             if mode == "CW":
                 self.modem.nachziehen = e["nachziehen"]
+                self.modem.regler(**e.get("cw", {}))
+                self.cw, self.cw_spek, self._ring, self._ring_n = {}, None, [], 0
             pfad, datei = hilfs_programm(mode)
             if not pfad:
                 self.neu.emit(("fehler", "%s: decoder/%s.exe fehlt." % (mode, datei)))
@@ -204,7 +218,8 @@ class FreiEmpfang(QObject):
         m = self.modem
         if self.mode == "CW" and m is not None:
             m.art = art_pruefen("CW", e["arten"].get("CW"))      # nur das Gebetempo – der Empfänger läuft weiter
-            m.nachziehen, m.sperre = e["nachziehen"], e["sperre"]
+            m.nachziehen = e["nachziehen"]
+            m.regler(**e.get("cw", {}))                          # Empfindlichkeit, Breite, Glätte, AUTO der CW-Fläche
             m.frequenz(e["f"])
             return
         if self.mode in SPIELARTEN and m is not None:
@@ -222,6 +237,31 @@ class FreiEmpfang(QObject):
                 m.umkehren(e["umkehr"])
         elif self.mode == "JTTY":
             self._jtty_rahmen(struct.pack("<5i", -1, 200, 2900, int(e["f"]), 50))
+
+    def _cw(self, was, wert):
+        m = self.modem
+        if self.mode != "CW" or m is None:
+            return
+        if was == "suchen":
+            m.neu_suchen()
+        elif was == "bruch":
+            t = m.unterbrechung()
+            if t:
+                self.neu.emit(("text", t))
+        elif was == "mitschnitt":
+            try:
+                import wave
+                if not self._ring:
+                    raise IOError("noch kein Ton da")
+                os.makedirs(os.path.dirname(wert), exist_ok=True)
+                with wave.open(wert, "wb") as f:
+                    f.setnchannels(1)
+                    f.setsampwidth(2)
+                    f.setframerate(12000)
+                    f.writeframes(b"".join(self._ring))
+                self.neu.emit(("cwinfo", "Mitschnitt gesichert (%d s): %s" % (self._ring_n // 24000, wert)))
+            except Exception as ex:
+                self.neu.emit(("fehler", "Mitschnitt: %s" % ex))
 
     def _ton(self, roh):
         x = np.frombuffer(roh, dtype="<i2")
@@ -248,6 +288,15 @@ class FreiEmpfang(QObject):
             t = self.modem.ton(x)
             self.guete, self.freq = self.modem.guete, self.modem.f
             self.wpm = getattr(self.modem, "wpm", 0.0)
+            if self.mode == "CW":
+                m = self.modem
+                self.cw = {"lock": m.lock, "snr": m.snr, "pitch": m.f if m.lock != "suche" else None,
+                           "filter_hz": m.filter_hz, "tastung": m.tastung}
+                self.cw_spek = m.spektrum()
+                self._ring.append(bytes(roh))
+                self._ring_n += len(roh)
+                while self._ring_n > 24000 * dxm_cw_flaeche.MITSCHNITT_S and len(self._ring) > 1:
+                    self._ring_n -= len(self._ring.pop(0))
             if t:
                 self.neu.emit(("text", t))
 
@@ -603,6 +652,8 @@ class FreiSteuerung:
         self.freiStapel = QStackedWidget()
         self.freiStapel.addWidget(self._frei_textseite())
         self.freiStapel.addWidget(self._frei_bildseite())
+        self.cwFlaeche = dxm_cw_flaeche.CwFlaeche(self, Lesefenster)       # CW: eigene Bedienfläche
+        self.freiStapel.addWidget(self.cwFlaeche)
         # an die Stelle von Bandaktivität und Rx-Frequenz: gleicher Reiter, eines von beiden ist sichtbar
         halter = QWidget()
         lay = QVBoxLayout(halter)
@@ -904,7 +955,7 @@ class FreiSteuerung:
         self.decodes_splitter.setVisible(not an)
         self.freiStapel.setVisible(an)
         if an:
-            self.freiStapel.setCurrentIndex(1 if mode == "SSTV" else 0)
+            self.freiStapel.setCurrentIndex(2 if mode == "CW" else 1 if mode == "SSTV" else 0)
             for w in (self.freiGueteText, self.freiGuete, self.freiSperreText, self.freiSperre, self.freiAfc):
                 w.setVisible(mode != "JTTY")
             self.freiUmkehr.setVisible(mode == "RTTY")
@@ -961,6 +1012,10 @@ class FreiSteuerung:
                 if b is not None and (an or name == "autoButton" or mode not in ("JS8", "LQ8")):
                     b.setEnabled(not an)
         self._jtty_zeilen = {}
+        if mode == "CW":
+            self.cwFlaeche.betreten()
+        else:
+            self.cwFlaeche.verlassen()
         self.frei.betriebsart(mode)
         self._frei_einst()
 
@@ -977,6 +1032,8 @@ class FreiSteuerung:
             if w.styleSheet() != stil:
                 w.setStyleSheet(stil)
         self.freiText.setFont(self.decodedTextBrowser.font())
+        if self.cwFlaeche.aktiv:
+            self.cwFlaeche.stil()
 
     def _frei_einst(self, *_):
         m = self.E.m
@@ -984,7 +1041,7 @@ class FreiSteuerung:
         dxm_paket.EIGENER_ORT = dxm_paket.locator_ort(self.cfg("MyGrid"))       # APRS: Entfernung und Richtung
         self.frei.einstellen(f=float(self.RxFreqSpinBox.value()), sperre=self.freiSperre.value(),
                              nachziehen=self.freiAfc.isChecked(), umkehr=self.freiUmkehr.isChecked(),
-                             arten={k: self.spielart(k) for k in SPIELARTEN})
+                             arten={k: self.spielart(k) for k in SPIELARTEN}, cw=self.cwFlaeche.regler())
 
     def spielart(self, mode=None):
         """Spielart (Olivia: Töne/Bandbreite, MT63: Bandbreite und Verschachtelung, MFSK/THOR/DominoEX:
@@ -1020,6 +1077,8 @@ class FreiSteuerung:
                 self.freiText.neue_zeile()
             self._frei_zuletzt = "rx"
             self.freiText.dazu(e[1])
+            if self.mode == "CW":
+                self.cwFlaeche.empfangen(e[1])
         elif e[0] == "hell":
             if self.mode == "HELL" and self._frei_an:
                 self.freiHell.dazu(e[1])
@@ -1028,6 +1087,8 @@ class FreiSteuerung:
                 self._jtty_zeile(*e[1:])
         elif e[0] == "sstv":
             self._sstv_meldung(e[1])
+        elif e[0] == "cwinfo":
+            self.status(e[1], 15000)
         elif e[0] == "fehler":
             self.status(e[1], 15000)
 
@@ -1112,6 +1173,13 @@ class FreiSteuerung:
 
     def _frei_text_raus(self, text):
         mode, umkehr = self.mode, self.freiUmkehr.isChecked()
+        if mode == "CW" and self.cwFlaeche.funk_an():
+            # das Funkgerät steht auf CW: der Keyer im Funkgerät gibt den Text, über die Soundkarte geht nichts hinaus
+            if getattr(self, "cat", None) is not None:
+                self.cat.tx_frequenz(0)
+            self._frei_sendet = ["CW", text, None, 0.0]
+            self.sender.senden_cw(text, self.cwFlaeche.tempo())
+            return
         # gesendet wird genau dort, wo empfangen wird – sonst hört die Gegenstation nichts
         f = self.RxFreqSpinBox.value()
         if (self.freiAfc.isChecked() and mode != "JTTY" and mode not in SPIELARTEN
@@ -1166,6 +1234,8 @@ class FreiSteuerung:
             self.freiText.dazu("%s Tx  " % time.strftime("%H:%M:%S", time.gmtime(dxm_zeit.jetzt())), "kopf")
             self.freiText.dazu(gesendet.strip() + "\n", "tx")
             self._frei_zuletzt = "tx"
+        if s[0] == "CW":
+            self.cwFlaeche.gesendet(gesendet)
         from dxmonitor import log
         log("%s Tx: %s" % (s[0], gesendet))
 
@@ -1193,6 +1263,8 @@ class FreiSteuerung:
     def _frei_takt(self):
         if not self._frei_an:
             return
+        if self.mode == "CW":
+            self.cwFlaeche.anzeigen()
         self.freiGuete.setValue(int(self.frei.guete))
         s = self._frei_sendet
         if s and s[2]:

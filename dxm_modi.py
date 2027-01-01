@@ -126,6 +126,8 @@ def frequenz(mode, band):
     vorgabe = (FREQ.get(mode) or {}).get(band) or (FREQ.get("JT65", {}).get(band) if mode == "JT4" else None)
     try:
         import dxm_frequenzen
+        if mode == "CW" and vorgabe and dxm_frequenzen.CW_ZUSATZ:
+            vorgabe += dxm_frequenzen.CW_ZUSATZ         # das Funkgerät steht auf CW: die Anzeige ist die Sendefrequenz
         return dxm_frequenzen.waehlen(mode, band, vorgabe)
     except Exception:
         return vorgabe

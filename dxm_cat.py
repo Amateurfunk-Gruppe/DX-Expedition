@@ -19,6 +19,10 @@ Band-Spektrum (Scope-Daten, z. B. IC-7300): rig_set_func(RIG_FUNC_SPECTRUM) scha
 rig_set_spectrum_callback liefert die Zeilen. Hamlib läuft dabei im gewohnten Betrieb (ohne „async“): die Zeilen,
 die das Funkgerät schickt, liest Hamlib bei jeder Abfrage mit – deshalb wird bei eingeschaltetem Band-Spektrum
 alle 60 ms der REF-Pegel abgefragt. SPAN und REF gehen über rig_set_level (SPECTRUM_MODE/SPAN/REF).
+CW über das Funkgerät: rig_set_mode(CW, Breite) stellt das Funkgerät auf CW – die Breite wählt das Filter (breit =
+FIL1, normal = FIL2, schmal = FIL3) –, rig_send_morse gibt den Text an den Keyer im Funkgerät (in Stücken, das nächste,
+wenn das vorige gegeben ist), rig_stop_morse bricht ab. Tempo: RIG_LEVEL_KEYSPD, BK-IN: RIG_FUNC_SBKIN/FBKIN, CW-Ton:
+RIG_LEVEL_CWPITCH. Beim Verlassen von CW kommt die Betriebsart von vorher zurück (mit ihrer Breite).
 Alle Hamlib-Aufrufe laufen in einem eigenen Thread, damit die Oberfläche nie hängt.
 """
 import ctypes
@@ -38,10 +42,20 @@ RIG_VFO_CURR = 1 << 29
 RIG_VFO_B = 1 << 1
 RIG_SPLIT_OFF, RIG_SPLIT_ON = 0, 1
 RIG_PTT_OFF, RIG_PTT_ON, RIG_PTT_ON_MIC, RIG_PTT_ON_DATA = 0, 1, 2, 3
+RIG_MODE_CW = 1 << 1
 RIG_MODE_USB = 1 << 2
+RIG_MODE_CWR = 1 << 7
 RIG_MODE_PKTUSB = 1 << 11
 RIG_PASSBAND_NOCHANGE = -1
+RIG_PASSBAND_NORMAL = 0
 RIG_DEBUG_NONE = 0
+RIG_EINVAL, RIG_ENAVAIL = -1, -11
+# CW über das Funkgerät (rig.h)
+RIG_LEVEL_CWPITCH = 1 << 11
+RIG_LEVEL_KEYSPD = 1 << 14
+RIG_FUNC_SBKIN = 1 << 6
+RIG_FUNC_FBKIN = 1 << 7
+CW_ANLAUF = 0.15                # s: so lange braucht das erste Stück bis zum Keyer im Funkgerät
 # Messwerte (rig.h): STRENGTH = Signalstärke in dB über/unter S9 (int), ALC/SWR (float),
 # RFPOWER_METER_WATTS = Ausgangsleistung in Watt (float)
 RIG_LEVEL_SWR = 1 << 28
@@ -204,6 +218,24 @@ class Hamlib:
             self.spektrum = True
         except AttributeError:
             pass
+        self.morse = False                  # kann diese Hamlib CW über das Funkgerät geben?
+        try:
+            L.rig_send_morse.restype = c.c_int
+            L.rig_send_morse.argtypes = [P, c.c_uint, c.c_char_p]
+            L.rig_get_mode.restype = c.c_int
+            L.rig_get_mode.argtypes = [P, c.c_uint, c.POINTER(c.c_uint64), c.POINTER(c.c_long)]
+            for f in ("rig_passband_normal", "rig_passband_narrow", "rig_passband_wide"):
+                getattr(L, f).restype = c.c_long
+                getattr(L, f).argtypes = [P, c.c_uint64]
+            self.morse = True
+        except AttributeError:
+            pass
+        for f, a in (("rig_stop_morse", [P, c.c_uint]), ("rig_get_ptt", [P, c.c_uint, c.POINTER(c.c_int)])):
+            try:
+                getattr(L, f).restype = c.c_int
+                getattr(L, f).argtypes = a
+            except AttributeError:
+                pass
         try:
             self.version = ctypes.string_at(ctypes.addressof(c.c_char.in_dll(L, "hamlib_version"))).decode("latin-1")
         except Exception:
@@ -245,6 +277,7 @@ class Cat(QObject):
     band_rate = pyqtSignal(float, int)  # Zeilen je Sekunde vom Funkgerät, Scope-Tempo dort (0 SLOW, 1 MID, 2 FAST, -1 ?)
     meldung = pyqtSignal(str)           # Hinweis für die Statuszeile
     verbindung = pyqtSignal(bool, str)  # Funkgerät verbunden? Sonst der Grund – nach jedem Verbindungsversuch
+    cw_stand = pyqtSignal(dict)         # CW über das Funkgerät: an?, Grund (wenn es nicht geht), Filter, Breite, CW-Ton …
 
     def __init__(self, c, log=print):
         super().__init__()
@@ -283,6 +316,20 @@ class Cat(QObject):
         self._band_stoerung = 0
         self._status_text = ""          # zuletzt gemeldeter Stand (Grund, wenn das Öffnen scheitert)
         self._versucht = False          # schon ein Verbindungsversuch abgeschlossen?
+        # CW über das Funkgerät
+        self.cw_wunsch = None           # (Filter, BK-IN, Tempo, Betriebsart von vorher), solange CW gewünscht ist
+        self.cw_an = False              # das Funkgerät steht auf CW
+        self.cw_fil = 0                 # gewähltes Filter 1 … 3 (0 = wie am Funkgerät)
+        self.cw_breite = 0              # Hz, wie das Funkgerät sie meldet
+        self.cw_pitch = 0               # CW-Ton des Funkgeräts (Hz), 0 = nicht gemeldet
+        self.cw_bk = "semi"
+        self.cw_wpm = 0
+        self._cw_vorher = None          # (Betriebsart, Breite) vor dem Umschalten auf CW
+        self._cw_job = None             # laufende Aussendung
+        self._cw_nach = None            # Nachlauf: bis das Funkgerät wieder auf Empfang ist
+        self.cw_grund = ""              # warum die letzte Aussendung nicht (ganz) hinausging
+        self.cw_fertig = threading.Event()
+        self.cw_fertig.set()
         self.thread = threading.Thread(target=self._schleife, daemon=True)
         self.thread.start()
 
@@ -328,6 +375,30 @@ class Cat(QObject):
     def band_ref(self, db):
         """REF-Pegel des Scopes setzen (dB) oder lesen ("lesen"). Das Ergebnis kommt über ref_stand."""
         self.q.put(("ref", db))
+
+    def cw_betrieb(self, an, fil=0, bk="semi", wpm=20, vorher=None):
+        """Funkgerät auf CW stellen (an) oder zurück auf die Betriebsart von vorher. fil 1 … 3 wählt das Filter
+        (0 = bleibt), vorher = (Betriebsart, Breite) aus einem früheren Lauf. Das Ergebnis kommt über cw_stand."""
+        self.q.put(("cw_art", (bool(an), int(fil or 0), bk, int(wpm or 0), vorher)))
+
+    def cw_filter(self, fil):
+        self.q.put(("cw_fil", int(fil)))
+
+    def cw_tempo(self, wpm):
+        self.q.put(("cw_wpm", int(wpm)))
+
+    def cw_breakin(self, art):
+        """BK-IN: „semi“, „full“ oder „aus“."""
+        self.q.put(("cw_bk", art))
+
+    def cw_geben(self, text, wpm):
+        """Text über den Keyer im Funkgerät geben. cw_fertig meldet das Ende, cw_grund, wenn etwas nicht ging."""
+        self.cw_grund = ""
+        self.cw_fertig.clear()
+        self.q.put(("cw_text", (text, int(wpm))))
+
+    def cw_stopp(self):
+        self.q.put(("cw_stopp", None))
 
     def beenden(self):
         self.q.put(("ende", None))
@@ -421,7 +492,9 @@ class Cat(QObject):
             return False
         # Betriebsart wie WS: Data/Pkt -> USB-D, sonst USB, keine Änderung bei "None"
         dm = c.get("DataMode", "data_mode_none")
-        if dm == "data_mode_data":
+        if self.cw_wunsch:
+            pass                                    # CW ist gewählt: das Funkgerät wird gleich auf CW gestellt
+        elif dm == "data_mode_data":
             L.rig_set_mode(self.rig, RIG_VFO_CURR, RIG_MODE_PKTUSB, RIG_PASSBAND_NOCHANGE)
         elif dm == "data_mode_USB":
             L.rig_set_mode(self.rig, RIG_VFO_CURR, RIG_MODE_USB, RIG_PASSBAND_NOCHANGE)
@@ -440,6 +513,8 @@ class Cat(QObject):
         self.log("CAT: %s (Modell %d) an %s geöffnet" % (name, modell, c.get("CATSerialPort", "")))
         if self.band_wunsch:
             self._band_schalten()
+        if self.cw_wunsch:
+            self._cw_schalten(True, *self.cw_wunsch)
         return True
 
     def _hamlib_laden(self):
@@ -523,6 +598,9 @@ class Cat(QObject):
         return True
 
     def _schliessen(self):
+        if self._cw_job or self._cw_nach:
+            self._cw_schluss("die Verbindung zum Funkgerät ist abgerissen")
+        self.cw_an = False
         if self.hrd is not None:
             try:
                 if self.senden:
@@ -550,6 +628,227 @@ class Cat(QObject):
         self.rig = None
         self.verbunden = False
         self.modell = 0
+
+    # ---------- CW über das Funkgerät ----------
+    def _cw_kann(self):
+        """Leer, wenn CW über dieses Funkgerät geht – sonst der Grund."""
+        if self.hrd is not None:
+            return "über Ham Radio Deluxe lässt sich CW nicht tasten"
+        if not self.rig or not self.h or not self.verbunden:
+            return "kein Funkgerät verbunden"
+        if not self.h.morse:
+            return "diese Hamlib kann kein CW geben (Einstellungen → Funkgerät → „Hamlib aktualisieren“)"
+        return ""
+
+    def _cw_melden(self, grund=""):
+        self.cw_stand.emit({"an": self.cw_an, "grund": grund, "fil": self.cw_fil, "breite": self.cw_breite,
+                            "pitch": self.cw_pitch, "bk": self.cw_bk, "wpm": self.cw_wpm,
+                            "vorher": self._cw_vorher})
+
+    def _art_lesen(self):
+        """(Betriebsart, Breite in Hz) vom Funkgerät, (0, 0) wenn es sie nicht meldet."""
+        m, b = ctypes.c_uint64(0), ctypes.c_long(0)
+        r = self.h.lib.rig_get_mode(self.rig, RIG_VFO_CURR, ctypes.byref(m), ctypes.byref(b))
+        return (int(m.value), int(b.value)) if r == RIG_OK else (0, 0)
+
+    def _cw_breite_fuer(self, fil, art=RIG_MODE_CW):
+        """Filter 1 … 3 → Breite für rig_set_mode: breit, normal, schmal (Icom: FIL1, FIL2, FIL3)."""
+        L = self.h.lib
+        f = {1: L.rig_passband_wide, 2: L.rig_passband_normal, 3: L.rig_passband_narrow}.get(fil)
+        if f is None:
+            return RIG_PASSBAND_NOCHANGE
+        b = int(f(self.rig, art))
+        return b if b > 0 else RIG_PASSBAND_NORMAL
+
+    def _cw_bk_setzen(self, art):
+        """BK-IN schalten: erst das andere aus, dann das gewünschte an (bei Icom ist es ein Schalter mit drei Stellungen)."""
+        L = self.h.lib
+        art = art if art in ("semi", "full", "aus") else "semi"
+        if art == "full":
+            L.rig_set_func(self.rig, RIG_VFO_CURR, RIG_FUNC_SBKIN, 0)
+            r = L.rig_set_func(self.rig, RIG_VFO_CURR, RIG_FUNC_FBKIN, 1)
+        else:
+            L.rig_set_func(self.rig, RIG_VFO_CURR, RIG_FUNC_FBKIN, 0)
+            r = L.rig_set_func(self.rig, RIG_VFO_CURR, RIG_FUNC_SBKIN, 1 if art == "semi" else 0)
+        if r == RIG_OK:
+            self.cw_bk = art
+        else:
+            self.log("CAT: BK-IN %s nicht gesetzt (%s)" % (art, self.h.fehler(r)))
+        return r == RIG_OK
+
+    def _cw_wpm_setzen(self, wpm):
+        wpm = max(6, min(48, int(wpm)))
+        r = self.h.lib.rig_set_level(self.rig, RIG_VFO_CURR, RIG_LEVEL_KEYSPD, _Wert(wpm, 0))
+        if r == RIG_OK:
+            self.cw_wpm = wpm
+        else:
+            self.log("CAT: Tempo %d WpM nicht gesetzt (%s)" % (wpm, self.h.fehler(r)))
+        return r == RIG_OK
+
+    def _cw_schalten(self, an, fil=0, bk="semi", wpm=20, vorher=None):
+        grund = self._cw_kann()
+        if grund:
+            self.cw_an = False
+            if an:
+                self._cw_melden(grund)
+            return
+        L = self.h.lib
+        if vorher and not self._cw_vorher:
+            try:
+                self._cw_vorher = (int(vorher[0]), int(vorher[1]))
+            except (TypeError, ValueError, IndexError):
+                pass
+        if an:
+            art, breite = self._art_lesen()
+            if art and not art & (RIG_MODE_CW | RIG_MODE_CWR):
+                self._cw_vorher = (art, breite)
+            if fil in (1, 2, 3):
+                self.cw_fil = fil
+            ziel = RIG_MODE_CWR if art & RIG_MODE_CWR else RIG_MODE_CW          # CW-R bleibt CW-R
+            r = L.rig_set_mode(self.rig, RIG_VFO_CURR, ziel, self._cw_breite_fuer(self.cw_fil, ziel))
+            if r != RIG_OK:
+                self.cw_an = False
+                self.log("CAT: CW nicht eingestellt (%s)" % self.h.fehler(r))
+                self._cw_melden("das Funkgerät nimmt die Betriebsart CW nicht an (%s)" % self.h.fehler(r))
+                return
+            self.cw_an = True
+            self._cw_bk_setzen(bk)
+            if wpm:
+                self._cw_wpm_setzen(wpm)
+            self.cw_breite = self._art_lesen()[1]
+            p = self._level(RIG_LEVEL_CWPITCH, False)
+            self.cw_pitch = int(p) if p and 200 <= int(p) <= 1200 else 0
+            self.log("CAT: Funkgerät auf CW gestellt (Filter %s, %d Hz breit, CW-Ton %s, BK-IN %s, %d WpM)"
+                     % (self.cw_fil or "wie am Gerät", self.cw_breite, "%d Hz" % self.cw_pitch if self.cw_pitch else "?",
+                        self.cw_bk, self.cw_wpm))
+        else:
+            if self._cw_job or self._cw_nach:
+                self._cw_abbruch("abgebrochen")
+            art, breite = self._art_lesen()
+            if self.cw_an or art & (RIG_MODE_CW | RIG_MODE_CWR):
+                ziel, b = self._cw_vorher or (0, 0)
+                if not ziel:
+                    ziel = RIG_MODE_USB if self.c.get("DataMode", "data_mode_none") == "data_mode_USB" else RIG_MODE_PKTUSB
+                r = L.rig_set_mode(self.rig, RIG_VFO_CURR, ziel, b if b > 0 else RIG_PASSBAND_NORMAL)
+                if r != RIG_OK:
+                    self.log("CAT: Betriebsart nach CW nicht zurückgestellt (%s)" % self.h.fehler(r))
+                else:
+                    self.log("CAT: Funkgerät von CW zurückgestellt (Betriebsart %d, %d Hz breit)" % (ziel, b))
+            self.cw_an = False
+            self._cw_vorher = None
+        self._cw_melden()
+
+    def _cw_auftrag(self, art, wert):
+        if art == "cw_text":
+            self._cw_beginnen(*wert)
+            return
+        if art == "cw_stopp":
+            if self._cw_job or self._cw_nach:
+                self._cw_abbruch("abgebrochen")
+            return
+        if self._cw_kann() or not self.cw_an:
+            return
+        if art == "cw_fil" and wert in (1, 2, 3):
+            m = self._art_lesen()[0]
+            ziel = RIG_MODE_CWR if m & RIG_MODE_CWR else RIG_MODE_CW
+            r = self.h.lib.rig_set_mode(self.rig, RIG_VFO_CURR, ziel, self._cw_breite_fuer(wert, ziel))
+            if r == RIG_OK:
+                self.cw_fil = wert
+                self.cw_breite = self._art_lesen()[1]
+                if self.cw_wunsch:
+                    self.cw_wunsch = (wert,) + tuple(self.cw_wunsch[1:])
+            else:
+                self.log("CAT: Filter %d nicht gesetzt (%s)" % (wert, self.h.fehler(r)))
+        elif art == "cw_wpm":
+            self._cw_wpm_setzen(wert)
+        elif art == "cw_bk":
+            self._cw_bk_setzen(wert)
+        self._cw_melden()
+
+    def _cw_beginnen(self, text, wpm):
+        import dxm_cw
+        grund = self._cw_kann() or ("" if self.cw_an else "das Funkgerät steht nicht auf CW")
+        plan, gesamt = ([], 0.0) if grund else dxm_cw.tast_plan(text, wpm)
+        if not grund and not plan:
+            grund = "in diesem Text ist kein Zeichen, das sich geben lässt"
+        if grund:
+            self._cw_schluss(grund)
+            return
+        if wpm != self.cw_wpm:
+            self._cw_wpm_setzen(wpm)
+        self._cw_nach = None
+        self._cw_job = {"plan": plan, "k": 0, "t0": None, "gesamt": gesamt, "wpm": max(6, int(wpm))}
+        self.senden = True
+        self._tx_seit = time.time()
+        self._tx_diag = False
+        self.ptt_an.emit(True)
+        self._cw_schritt()
+
+    def _cw_schritt(self):
+        j = self._cw_job
+        jetzt = time.perf_counter()
+        if j["k"] < len(j["plan"]):
+            ab, c = j["plan"][j["k"]]
+            if j["t0"] is None or jetzt >= j["t0"] + ab:
+                r = self.h.lib.rig_send_morse(self.rig, RIG_VFO_CURR, c.encode("ascii", "ignore"))
+                if r != RIG_OK:
+                    grund = {RIG_ENAVAIL: "dieses Funkgerät kann über die Steuerung kein CW geben",
+                             RIG_EINVAL: "das Funkgerät steht nicht auf CW"}.get(r, self.h.fehler(r))
+                    self.log("CAT: CW-Text nicht angenommen (%s)" % self.h.fehler(r))
+                    self._cw_abbruch(grund)
+                    return
+                if j["t0"] is None:
+                    j["t0"] = time.perf_counter() + CW_ANLAUF
+                j["k"] += 1
+        elif jetzt >= j["t0"] + j["gesamt"] + 0.05:
+            # Der Text ist nach der Uhr gegeben. Das Funkgerät gibt die letzten Zeichen oft noch (Speicher des Keyers,
+            # Nachlauf des BK-IN) – erst „Empfang“ melden, wenn es selbst nicht mehr sendet.
+            self._cw_job = None
+            self._cw_nach = {"start": jetzt, "bis": jetzt + 4.0, "naechste": jetzt, "rx_seit": None,
+                             "ruhe": max(0.4, 8 * 1.2 / j["wpm"])}
+
+    def _sendet_lesen(self):
+        """Sendet das Funkgerät gerade? None, wenn es das nicht meldet."""
+        f = getattr(self.h.lib, "rig_get_ptt", None)
+        if f is None or self._ptt_art() != "PTT_method_CAT":
+            return None
+        ptt = ctypes.c_int(0)
+        return bool(ptt.value) if f(self.rig, RIG_VFO_CURR, ctypes.byref(ptt)) == RIG_OK else None
+
+    def _cw_nachlauf(self):
+        n = self._cw_nach
+        jetzt = time.perf_counter()
+        if jetzt < n["naechste"]:
+            return
+        n["naechste"] = jetzt + 0.1
+        tx = self._sendet_lesen()
+        if tx is None:
+            fertig = jetzt - n["start"] >= 1.2          # das Funkgerät meldet den Sendezustand nicht: Zeit lassen
+        else:
+            if tx:
+                n["rx_seit"] = None
+            elif n["rx_seit"] is None:
+                n["rx_seit"] = jetzt
+            # bei Semi-BK-IN fällt das Funkgerät in jeder Wortpause kurz auf Empfang: erst am Stück zählt
+            fertig = n["rx_seit"] is not None and jetzt - n["rx_seit"] >= n["ruhe"]
+        if fertig or jetzt >= n["bis"]:
+            self._cw_schluss("")
+
+    def _cw_schluss(self, grund):
+        self._cw_job = self._cw_nach = None
+        if self.senden:
+            self.senden = False
+            self.ptt_an.emit(False)
+        self.cw_grund = grund
+        self.cw_fertig.set()
+
+    def _cw_abbruch(self, grund):
+        try:
+            if self.rig and self.h:
+                self.h.lib.rig_stop_morse(self.rig, RIG_VFO_CURR)
+        except AttributeError:
+            pass
+        self._cw_schluss(grund)
 
     # ---------- Band-Spektrum ----------
     def _band_zeile(self, _rig, z, _arg):
@@ -838,7 +1137,8 @@ class Cat(QObject):
         fehlversuche = 0
         while self.laeuft:
             try:
-                art, wert = self.q.get(timeout=0.04 if self.band_an else 0.2)
+                art, wert = self.q.get(timeout=0.03 if (self._cw_job or self._cw_nach)
+                                       else 0.04 if self.band_an else 0.2)
             except queue.Empty:
                 art, wert = None, None
             try:
@@ -868,6 +1168,20 @@ class Cat(QObject):
                     else:
                         self._band_ref_setzen(wert)
                     continue
+                if art == "cw_art":
+                    self.cw_wunsch = tuple(wert[1:]) if wert[0] else None
+                    if self.verbunden or self.hrd is not None:
+                        self._cw_schalten(*wert)
+                    elif wert[0] and not self.aktiv():
+                        self._cw_melden("kein Funkgerät eingestellt (Einstellungen → Funkgerät)")
+                    continue
+                if art and art.startswith("cw_"):
+                    self._cw_auftrag(art, wert)
+                    continue
+                if self._cw_job:
+                    self._cw_schritt()
+                elif self._cw_nach:
+                    self._cw_nachlauf()
                 if not self.verbunden:
                     if art == "ptt" and self._ptt_art() == "PTT_method_VOX":
                         self.ptt_an.emit(wert)          # VOX: Funkgerät schaltet selbst

@@ -287,6 +287,48 @@ class Sender(QObject):
             except RuntimeError:
                 pass
 
+    def senden_cw(self, text, wpm):
+        """CW über die Tastung des Funkgeräts (das Funkgerät steht auf CW): der Keyer im Funkgerät gibt den Text,
+        über die Soundkarte geht nichts hinaus. Beginn und Ende werden gemeldet wie bei jeder anderen Aussendung."""
+        if self.laeuft():
+            return
+        self.stop.clear()
+        self.thread = threading.Thread(target=self._lauf_cw, args=(text, int(wpm)), daemon=True)
+        self.thread.start()
+
+    def _lauf_cw(self, text, wpm):
+        grund = ""
+        try:
+            import dxm_cw
+            self.dauer = dxm_cw.tast_dauer(text, wpm) + 0.5
+            self.cat.cw_geben(text, wpm)
+            self.beginn.emit(text)
+            gestoppt = False
+            frist = time.time() + self.dauer + 20.0
+            while not self.cat.cw_fertig.wait(0.05):
+                if (self.stop.is_set() or time.time() > frist) and not gestoppt:
+                    gestoppt = True
+                    self.cat.cw_stopp()
+                    frist = time.time() + 3.0
+                elif gestoppt and time.time() > frist:
+                    break                               # die Steuerung antwortet nicht mehr
+            grund = "" if self.stop.is_set() else (self.cat.cw_grund or "")
+            if grund:
+                self.log("CW: %s" % grund)
+                self.fehler.emit("CW: " + grund)
+        except Exception as e:
+            grund = str(e)
+            self.log("Senden: %s" % e)
+            try:
+                self.fehler.emit(str(e))
+            except RuntimeError:
+                pass
+        finally:
+            try:
+                self.ende.emit(text, self.stop.is_set() or bool(grund))
+            except RuntimeError:
+                pass
+
     def abstimmen(self, f0, sekunden):
         if self.laeuft():
             return
