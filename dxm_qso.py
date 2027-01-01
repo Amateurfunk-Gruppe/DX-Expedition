@@ -614,6 +614,24 @@ class SendeSteuerung:
                                "Ruft eine Station von einem anderen Kontinent CQ DX, darfst du antworten.")
         self.cbCqDx.toggled.connect(lambda an: self.E.m.__setitem__("CqDxSperre", bool(an)))
         f.addRow("CQ DX:", self.cbCqDx)
+        # AutoCall und Wait & Pounce: dieselben Schalter wie im Menü Werkzeuge – dxm_jagd verbindet sie beim Start
+        from PyQt5.QtWidgets import QHBoxLayout as _HBX, QPushButton as _PBX
+
+        def schalter(name):
+            haken, knopf = _CBX("an"), _PBX("Einstellen …")
+            haken.setEnabled(False)
+            knopf.setEnabled(False)
+            z = _HBX()
+            z.setContentsMargins(0, 0, 0, 0)
+            z.addWidget(haken)
+            z.addSpacing(6)
+            z.addWidget(knopf, 1)
+            schild = QLabel(name)                       # eigenes Schild: „&“ bleibt ein Zeichen und wird kein Kürzel
+            schild.setTextFormat(Qt.PlainText)
+            f.addRow(schild, z)
+            return haken, knopf
+        self.cbAutoCall, self.pbAutoCall = schalter("AutoCall:")
+        self.cbPounce, self.pbPounce = schalter("Wait & Pounce:")
         # Gruß statt 73 (z. B. zu Weihnachten): Freitext, in FT8 höchstens 13 Zeichen
         from PyQt5.QtWidgets import QCheckBox as _CB, QHBoxLayout as _HB
         from PyQt5.QtGui import QRegExpValidator
@@ -1268,11 +1286,17 @@ class SendeSteuerung:
             except Exception:
                 wartet = False
         cq_weiter = bool(q.get("cq")) and not self.cfg_bool("73TxDisable", True)
+        # AutoCall hat diese Station aus dem laufenden eigenen CQ heraus angerufen: danach geht das CQ weiter
+        auto = getattr(jagd, "auto", None) if jagd is not None else None
+        auto_cq = bool(auto is not None and q and auto.cq_weiter(q.get("call", "")))
+        cq_weiter = cq_weiter or auto_cq
         weiter = cq_weiter or wartet
         self._nur_wartende = wartet and not cq_weiter
         self._rr73_mal = 0
         q.pop("rrr_mal", None)
         self._naechste(6)
+        if auto_cq:
+            auto.cq_fortsetzen()                # Sendefrequenz wie vor dem Anruf
         if q:
             q["ende"] = time.time()             # ab jetzt löst sein (wiederholtes) RR73/73 nichts mehr aus
         if not weiter:
@@ -1550,9 +1574,20 @@ class SendeSteuerung:
                 # Wartet jemand auf der Warteliste, ist er jetzt an der Reihe – statt Tx aus (_wartenden_uebernehmen)
                 if self.ntx == 1:
                     self._rufe = ("", 0)
+                    cq_danach = bool(auto_ruft and auto.cq_weiter(dx))     # das eigene CQ lief, als AutoCall ihn übernahm
                     if auto_ruft:
                         auto.keine_antwort(dx)  # Pause für diese Station – AutoCall nimmt die nächste, sobald Tx aus ist
                     weiter = self._wartenden_uebernehmen()
+                    if not weiter and cq_danach:
+                        # zurück zum eigenen CQ: Tx bleibt an, das CQ geht in meiner nächsten Periode wieder hinaus
+                        self._naechste(6)
+                        auto.cq_fortsetzen()
+                        self._tx_per = per
+                        if log:
+                            log("Auto-Seq: %s hat auf %d Anrufe nicht geantwortet – weiter mit CQ" % (dx, mal))
+                        self._aufgegeben_melden(dx, "%d Rufe ohne Antwort" % mal,
+                                                "%s hat auf %d Anrufe nicht geantwortet – weiter mit CQ." % (dx, mal))
+                        return
                     if not weiter:
                         if log:
                             log("Auto-Seq: %s hat auf %d Anrufe nicht geantwortet – %s"

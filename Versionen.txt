@@ -3,6 +3,78 @@ DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.3.197  (01.01.2027 16:17)
+  - Kasten „Automatik“ im Hauptfenster: zwei neue Zeilen „AutoCall“ und „Wait & Pounce“, jede mit einem Haken
+    „an“ und einem Knopf „Einstellen …“. Es sind dieselben Schalter wie im Menü Werkzeuge – Haken und Menüpunkt
+    zeigen immer denselben Zustand, auch wenn das Programm selbst abschaltet („Tx anhalten“, Tx-Wächter, QSO im
+    Logbuch). Lässt sich etwas nicht einschalten (kein eigenes Rufzeichen, kein DX Call, Schreib-Betriebsart),
+    geht der Haken wieder aus und der Grund steht in der Statuszeile.
+  - AutoCall arbeitet jetzt auch zwischen den eigenen CQ-Rufen. Bisher wartete es, solange „Tx aktivieren“ an
+    war. Neu: Läuft nur das eigene CQ (niemand hat darauf geantwortet, niemand steht auf der Warteliste), wird
+    ein CQ-Rufer angerufen – in der CQ-Pause sofort; geht das eigene CQ gerade hinaus, wird es bis 1,8 s nach
+    Periodenbeginn durch den Anruf ersetzt. Nach dem Anruf bzw. dem QSO geht das eigene CQ weiter, auf der
+    Sendefrequenz, auf der es vorher lief. Wer auf das eigene CQ antwortet, geht vor: Gewählt wird erst, wenn
+    die Periode ganz dekodiert ist (höchstens 1,5 s).
+  - AutoCall: Wer mich ruft, geht jedem CQ-Rufer vor. Ruft mich eine Station, während Tx aus ist oder AutoCall
+    eine andere erst anruft (noch ohne Antwort), bekommt sie die Antwort – Rapport auf ihren Anruf, R + Rapport
+    auf ihren Rapport. Das gilt auch für die späte Antwort einer Station, die AutoCall schon aufgegeben hatte.
+    Bisher blieb ein Anruf bei Tx aus unbeantwortet, und AutoCall rief stattdessen den nächsten CQ-Rufer an.
+    Wer in dieser Sitzung schon gearbeitet ist, bekommt keine zweite Antwort.
+  - Warteliste: Ein Anrufer bleibt 120 s statt 90 s darauf, ohne noch einmal zu rufen. Ein QSO dauert 75 bis
+    105 s; mit 90 s fiel heraus, wer gleich zu dessen Beginn gerufen hatte, kurz bevor er an der Reihe war.
+  - Frequenzanzeige mit Ziffernwahl wie in der CW-Konsole: Ein Klick auf eine Ziffer setzt ein kleines Dreieck
+    darüber; das Mausrad verstellt dann genau diese Stelle (10 Hz, 100 Hz, 1 kHz … 10 MHz) – gleich, wo die Maus
+    über der Anzeige steht. Noch ein Klick auf dieselbe Ziffer hebt die Wahl auf; dann verstellt das Mausrad die
+    Ziffer unter der Maus. Ab Werk steht das Dreieck über der 1-kHz-Ziffer, so arbeitete das Mausrad bisher.
+    Die Wahl bleibt über den Neustart erhalten. Damit lässt sich in CW in 10-Hz- oder 100-Hz-Schritten abstimmen.
+  - Die Ziffern der Frequenzanzeige stehen ein wenig tiefer und sind in hohen Anzeigen etwas kleiner (51 statt
+    56 Bildpunkte bei 80 Bildpunkten Höhe), damit das Dreieck darüber Platz hat. Das Dreieck hat in allen sechs
+    Anzeige-Stilen die Farbe der Schrift, auch in der roten Anzeige außerhalb des Bandes.
+  - Nicht übernommen aus der CW-Konsole: die Felder für Betriebsart und Filter des Funkgeräts (CW, FIL1) neben
+    der Frequenz und der USB-Drehregler.
+  - Stand der Prüfung: Haken ein- und ausgeschaltet, über das Menü gegengeprüft, Ablehnungen und das Abschalten
+    durch das Programm geprüft. AutoCall mit gestellter Uhr und nachgestelltem Sender durchgespielt: eigenes CQ
+    mit und ohne CQ-Pause, Anruf ersetzt das begonnene CQ, keine Antwort → zurück zum CQ auf der alten
+    Frequenz, ganzes QSO bis ins Logbuch → wieder CQ, Vorrang für Antworten auf das eigene CQ, Anruf an mich
+    bei Tx aus und während eines Anrufs, späte Antwort, Warteliste. Frequenzanzeige: Plätze der Ziffern und des
+    Dreiecks im gezeichneten Bild nachgemessen, Klick und Mausrad für jede Stelle, sechs Stile, drei
+    Fenstergrößen. Die Prüfungen der Schreib-Betriebsarten erneut durchlaufen. Nicht geprüft: echter
+    Windows-PC, Funkgerät, auf dem Band.
+
+v1.3.196  (01.01.2027 15:13)
+  - Neue Betriebsart CW (Morsetelegrafie), Empfang und Senden. Zu finden im Menü Modus und in der Auswahlliste
+    im Schreibfenster. Daneben steht das eigene Gebetempo (10 bis 40 WpM, ab Werk 20).
+  - Empfang mit dem Decoder der CW-Konsole (Stand 1.0.178), als eigene Kopie im Programm: Er liest die Station
+    auf der Rx-Frequenz, erkennt ihr Tempo selbst (5 bis 50 WpM) und kommt mit Handtastung zurecht. Beim Wechsel
+    nach CW stellt das Programm die Rx-Frequenz auf 700 Hz. Rechts unten stehen Ton und Tempo der Gegenstation.
+  - „Frequenz nachziehen“ an: Der Decoder sucht bis 150 Hz neben der Rx-Frequenz und folgt der Station. Aus: Er
+    bleibt genau auf der Rx-Frequenz (für ein dicht belegtes Band); sie muss dann auf 20 Hz stimmen. Wählt man
+    eine andere Station, beginnt eine neue Zeile.
+  - Die Rauschsperre stellt in CW die Empfindlichkeit des Decoders: ganz links sehr empfindlich, in der Mitte
+    normal, rechts robust. Aus Rauschen allein schreibt er in keiner Stellung etwas.
+  - Senden: Der Text aus der Eingabezeile wird als getasteter Ton gegeben; das Funkgerät bleibt in USB wie bei
+    FT8. In der Luft ist das ein gewöhnliches CW-Signal auf Arbeitsfrequenz + Ton. Weiche Flanken (5 ms) gegen
+    Tastklicks; wie bei FT8 ohne ALC-Ausschlag aussteuern. Mit „Frequenz nachziehen“ wird genau auf dem Ton der
+    Gegenstation geantwortet. Betriebszeichen in spitzen Klammern (<AR>, <SK>, <KN>); „+“ gibt AR, „=“ gibt BT,
+    „ß“ wird als SS gegeben.
+  - Arbeitsfrequenzen: die CW-Aktivitätszentren der IARU Region 1, eingetragen 700 Hz tiefer, damit das Signal
+    mit 700 Hz Ton genau dort liegt: 160 m 1,836 · 80 m 3,555 (QRS) und 3,560 (QRP) · 40 m 7,030 · 30 m 10,116 ·
+    20 m 14,055 und 14,060 · 17 m 18,086 · 15 m 21,055 und 21,060 · 12 m 24,906 · 10 m 28,055 und 28,060 ·
+    6 m 50,050 · 2 m 144,050 · 70 cm 432,050 MHz. Logbuch: CW.
+  - Nicht dabei ist die zweite Stufe der CW-Konsole für sehr schwache Signale (DeepCW mit eigenem Modell).
+  - Gemessen mit nachgestellten Signalen (Rauschen in 2500 Hz, Pegel bei gedrückter Taste), Text mit 265
+    Zeichen, je vier Durchgänge: bis -3 dB fehlerfrei, bei -5 dB 0,9 % Zeichenfehler, bei -8 dB 28 %, bei
+    -10 dB 45 %. 10 bis 40 WpM und Tonhöhen von 300 bis 2800 Hz fehlerfrei. Zwei Stationen 100 Hz auseinander:
+    gelesen wird nur die gewählte. 10 Minuten Rauschen: kein Zeichen. Prüfdateien der CW-Konsole: Die Kopie
+    gibt bei acht Dateien Zeichen für Zeichen dasselbe aus wie das Original (Handtastung: 2,4 % Zeichenfehler).
+  - Bekannte Grenzen: Unter etwa -5 dB nehmen die Fehler schnell zu; bei -8 dB verliert der Decoder in einem
+    von vier Durchgängen das Tempo und liest dann fast nichts. Nach einem großen Tempowechsel auf derselben
+    Frequenz leidet das erste Wort. Lange Ziffernfolgen teilt der Decoder in Gruppen („01 2345 6789“).
+  - Stand der Prüfung: Decoder mit dem Original verglichen, Sendesignal vermessen (Dauer, Punktlänge, Tonhöhe,
+    Bandbreite), Empfang gemessen; im Programm eingeschaltet, Signale eingespielt und im Schreibfenster
+    gelesen, aus der Eingabezeile gesendet, Gebetempo und Band gewechselt; die Prüfungen der übrigen Schreib-
+    Betriebsarten erneut durchlaufen. Nicht geprüft: echter Windows-PC, ein Funkgerät, auf dem Band.
+
 v1.3.195  (01.01.2027 14:27)
   - Neue Betriebsart APRS (Packet Radio, AX.25), Empfang und Senden. Zu finden im Menü Modus und in der
     Auswahlliste im Schreibfenster. Daneben die Geschwindigkeit: 1200 Baud für UKW in FM (Töne 1200 und

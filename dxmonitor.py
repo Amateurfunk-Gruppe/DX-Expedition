@@ -1097,8 +1097,8 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, FreiSteuerung, Rufze
                         wdg.insertAction(liste[i + 1] if i + 1 < len(liste) else None, a)
         for name, nach in (("JTTY", "WSPR"), ("PSK31", "JTTY"), ("PSK63", "PSK31"), ("PSK125", "PSK63"), ("RTTY", "PSK125"),
                            ("HELL", "RTTY"), ("OLIVIA", "HELL"), ("CONTESTIA", "OLIVIA"), ("MT63", "CONTESTIA"),
-                           ("MFSK", "MT63"), ("THOR", "MFSK"), ("DOMINOEX", "THOR"), ("APRS", "DOMINOEX"),
-                           ("SSTV", "APRS")):
+                           ("MFSK", "MT63"), ("THOR", "MFSK"), ("DOMINOEX", "THOR"), ("CW", "DOMINOEX"),
+                           ("APRS", "CW"), ("SSTV", "APRS")):
             a = QAction(name, self)
             setattr(self, "action" + name, a)
             for wdg in getattr(self, "action" + nach).associatedWidgets():
@@ -1127,7 +1127,7 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, FreiSteuerung, Rufze
         self.psk31Button.setToolTip("PSK31: schreiben von Hand, sehr schmales Signal.\n"
                                     "PSK63 und PSK125 (schneller): Menü Modus oder die Auswahl im Schreibfenster.")
         self.rttyButton.setToolTip("RTTY: Funkfernschreiben, 45 Baud, 170 Hz Shift.\n"
-                                   "Hellschreiber (HELL), Olivia, Contestia, MT63, MFSK, THOR, DominoEX und APRS:\n"
+                                   "Hellschreiber (HELL), Olivia, Contestia, MT63, MFSK, THOR, DominoEX, CW und APRS:\n"
                                    "Menü Modus oder die Auswahl im Schreibfenster.")
         self.sstvButton.setToolTip("SSTV: Bilder empfangen und senden")
         if getattr(self, "actionEcho", None) is not None:
@@ -3146,9 +3146,12 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, FreiSteuerung, Rufze
             ll.setSpacing(rl.spacing())
         except Exception:
             pass
-        # Mausrad über der Frequenzanzeige: 1 kHz je Raste
+        # Mausrad über der Frequenzanzeige: verstellt die gewählte Ziffer (Dreieck darüber), ab Werk 1 kHz je Raste
         self.labDialFreq.installEventFilter(self)
-        self.labDialFreq.setToolTip("Mausrad: Frequenz in 1-kHz-Schritten verstellen")
+        self.labDialFreq.setCursor(Qt.PointingHandCursor)
+        self.freqMarke = dxm_anzeige.FreqMarke(self.labDialFreq)
+        self._freq_stelle = dxm_anzeige.stelle_gueltig(self.E.m.get("FreqStelle", dxm_anzeige.STELLE_VORGABE))
+        self.freqMarke.setzen(self._freq_stelle)
         # Frequenzanzeige größer, Schrift wie im ÄTHERWACHT-Display (Arial fett), mehr Höhe;
         # Farben nach dem gewählten Anzeige-Stil (rechte Maustaste auf der Anzeige)
         self.labDialFreq.setMinimumHeight(80)
@@ -3162,7 +3165,9 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, FreiSteuerung, Rufze
         self.labUTC.installEventFilter(self)
         self.labUTC.setMinimumHeight(50)
         self.labUTC.setToolTip("Datum und Uhrzeit in UTC\nRechte Maustaste: Aussehen der Anzeige")
-        self.labDialFreq.setToolTip("Mausrad: Frequenz in 1-kHz-Schritten verstellen\nRechte Maustaste: Aussehen der Anzeige")
+        self.labDialFreq.setToolTip("Klick auf eine Ziffer: Das Mausrad verstellt diese Stelle (Dreieck darüber).\n"
+                                    "Noch ein Klick auf dieselbe Ziffer: aus – dann gilt die Ziffer unter der Maus.\n"
+                                    "Rechte Maustaste: Aussehen der Anzeige")
         for lab in (self.labDialFreq, self.labUTC):
             lab.setContextMenuPolicy(Qt.CustomContextMenu)
             lab.customContextMenuRequested.connect(lambda pos, l=lab: self._anzeige_menue(l, pos))
@@ -3276,19 +3281,49 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, FreiSteuerung, Rufze
             f.setBold(True)
             f.setPixelSize(100)
             breite100 = QFontMetrics(f).horizontalAdvance(l.text() or "28.074.00") or 1
-            px = int(min((l.height() - 8) * 0.78, (l.width() - 30) * 100.0 / breite100))
-            self._freq_schrift(max(22, min(64, px)))
+            self._freq_schrift(dxm_anzeige.freq_px(l.height(), l.width(), breite100))
         if obj is getattr(self, "labUTC", None) and e.type() == _E.Resize:
             # Uhr: Schrift wie gewohnt; nur wenn das Feld schmaler ist als der Text, wird sie kleiner
             px = max(14, min(dxm_anzeige.UHR_PX, int((self.labUTC.width() - 24) * dxm_anzeige.UHR_PX / float(self._uhr_breite()[0]))))
             if px != getattr(self, "_uhr_px", dxm_anzeige.UHR_PX):
                 self._uhr_px = px
                 self.anzeige_stil()
+        if obj is getattr(self, "labDialFreq", None) and e.type() == _E.Resize and getattr(self, "freqMarke", None):
+            self.freqMarke.setGeometry(self.labDialFreq.rect())
+        if obj is getattr(self, "labDialFreq", None) and e.type() == _E.MouseButtonPress and e.button() == Qt.LeftButton:
+            s = dxm_anzeige.stelle_bei(self.labDialFreq, e.pos().x())
+            if s is not None:
+                self.freq_stelle_setzen(None if s == self._freq_stelle_jetzt() else s)
+            return True
         if obj is getattr(self, "labDialFreq", None) and e.type() == _E.Wheel:
-            schritte = e.angleDelta().y() // 120 or (1 if e.angleDelta().y() > 0 else -1)
-            self.setze_dial(max(0, self.dial + 1000 * schritte))
+            d = e.angleDelta().y()
+            if not d:
+                return True
+            schritte = d // 120 or (1 if d > 0 else -1)
+            # gewählte Stelle (Dreieck) – sonst die Ziffer unter der Maus, neben den Ziffern 1 kHz wie früher
+            s = self._freq_stelle_jetzt() or dxm_anzeige.stelle_bei(self.labDialFreq, e.pos().x()) or dxm_anzeige.STELLE_VORGABE
+            self.setze_dial(max(0, self.dial + 10 ** s * schritte))
             return True
         return super().eventFilter(obj, e)
+
+    def _freq_stelle_jetzt(self):
+        """Die gewählte Stelle – höchstens die vorderste Ziffer der Anzeige (None: keine gewählt)."""
+        s = getattr(self, "_freq_stelle", None)
+        if s is None:
+            return None
+        return min(s, max(1, len(dxm_anzeige.ziffern_felder(self.labDialFreq)) or s))
+
+    def freq_stelle_setzen(self, stelle):
+        """Ziffernwahl der Frequenzanzeige: Stelle 1 (10 Hz) … 10, None = aus. Bleibt über den Neustart erhalten."""
+        self._freq_stelle = dxm_anzeige.stelle_gueltig(stelle)
+        self.E.m["FreqStelle"] = self._freq_stelle or 0
+        self.E.speichern()
+        self.freqMarke.setzen(self._freq_stelle)
+        if self._freq_stelle is None:
+            self.status("Ziffernwahl aus – das Mausrad verstellt die Ziffer unter der Maus.", 8000)
+        else:
+            self.status("Mausrad stellt jetzt die %s-Stelle (noch ein Klick auf die Ziffer: aus)."
+                        % dxm_anzeige.STELLEN[self._freq_stelle], 8000)
 
     # ---------- Wasserfall: eigenes Fenster oder oben / Mitte / unten angedockt ----------
     PLAETZE = [("fenster", "Eigenes Fenster"), ("oben", "Oben andocken"), ("mitte", "In der Mitte (zwischen den Fenstern)"),

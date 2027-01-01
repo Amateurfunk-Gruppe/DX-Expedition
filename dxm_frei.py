@@ -24,6 +24,7 @@ from PyQt5.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QGridLayout, QHB
                              QListWidgetItem, QPlainTextEdit, QProgressBar, QPushButton, QSizePolicy, QSlider, QSplitter,
                              QStackedWidget, QVBoxLayout, QWidget)
 
+import dxm_cw
 import dxm_fldigi
 import dxm_hell
 import dxm_i18n
@@ -38,16 +39,19 @@ from dxm_js8chat import Eingabefeld
 
 TEXTARTEN = dxm_modi.SCHREIBEN
 
-# Betriebsarten mit Spielart: Name → (Spielarten, Vorgabe). Bis auf APRS rechnet sie ein Hilfsprogramm aus dem
-# Ordner decoder.
+# Betriebsarten mit Spielart: Name → (Spielarten, Vorgabe). Bis auf CW und APRS rechnet sie ein Hilfsprogramm aus dem
+# Ordner decoder. In CW ist die Spielart das eigene Gebetempo – das Tempo der Gegenstation erkennt der Decoder selbst.
 SPIELARTEN = {m: (dxm_olivia.ARTEN[m], dxm_olivia.VORGABE[m]) for m in dxm_olivia.ARTEN}
 SPIELARTEN["MT63"] = (dxm_mt63.ARTEN, dxm_mt63.VORGABE)
 SPIELARTEN.update({m: (dxm_fldigi.ARTEN[m], dxm_fldigi.VORGABE[m]) for m in dxm_fldigi.ARTEN})
+SPIELARTEN["CW"] = (dxm_cw.ARTEN, dxm_cw.VORGABE)
 SPIELARTEN["APRS"] = (dxm_paket.ARTEN, dxm_paket.VORGABE)
 ART_SCHLUESSEL = {"OLIVIA": "OliviaArt", "CONTESTIA": "ContestiaArt", "MT63": "Mt63Art", "MFSK": "MfskArt",
-                  "THOR": "ThorArt", "DOMINOEX": "DominoexArt", "APRS": "AprsArt"}   # so steht die Spielart in den Einstellungen
+                  "THOR": "ThorArt", "DOMINOEX": "DominoexArt", "CW": "CwTempo",
+                  "APRS": "AprsArt"}                # so steht die Spielart in den Einstellungen
 SIGNALMITTE = 1500                # Mitte des Signals im Ton (Hz): Arbeitsfrequenz + 1500 Hz
-MITTE_JE_ART = {"APRS": dxm_paket.MITTE}          # Packet auf Kurzwelle: üblich 1700 Hz
+MITTE_JE_ART = {"APRS": dxm_paket.MITTE,          # Packet auf Kurzwelle: üblich 1700 Hz
+                "CW": dxm_cw.MITTE}               # CW: Ton 700 Hz – Arbeitsfrequenz + 700 Hz = Frequenz des Signals
 
 
 def art_pruefen(mode, art):
@@ -58,7 +62,7 @@ def art_pruefen(mode, art):
 
 def hilfs_programm(mode):
     """(Pfad des Hilfsprogramms oder leer, Dateiname ohne Endung)"""
-    if mode == "APRS":
+    if mode in ("APRS", "CW"):
         return "eingebaut", ""
     if mode in dxm_olivia.ARTEN:
         return dxm_olivia.exe(), "dxm_olivia"
@@ -70,6 +74,8 @@ def hilfs_programm(mode):
 def hilfs_empfang(mode, art, f, sperre, log):
     if mode == "APRS":
         return dxm_paket.PaketEmpfang(art, f, sperre, log)
+    if mode == "CW":
+        return dxm_cw.CwEmpfang(art, f, sperre, log)
     if mode in dxm_olivia.ARTEN:
         return dxm_olivia.OliviaEmpfang(mode, art, f, sperre, log)
     if mode == "MT63":
@@ -80,6 +86,8 @@ def hilfs_empfang(mode, art, f, sperre, log):
 def hilfs_welle(mode, art, text, f):
     if mode == "APRS":
         return dxm_paket.welle(art, text, f)
+    if mode == "CW":
+        return dxm_cw.welle(art, text, f)
     if mode in dxm_olivia.ARTEN:
         return dxm_olivia.welle(mode, art, text, f)
     if mode == "MT63":
@@ -104,6 +112,7 @@ class FreiEmpfang(QObject):
         self.modem = None
         self.guete = 0.0
         self.freq = 0.0
+        self.wpm = 0.0                  # CW: Tempo der Gegenstation
         self._proc = None
         self._e = {"f": 1500.0, "nachziehen": True, "sperre": 30, "umkehr": False, "arten": {m: v[1] for m, v in SPIELARTEN.items()}}
         self._wartend = 0
@@ -164,7 +173,7 @@ class FreiEmpfang(QObject):
             return
         self._jtty_ende()
         self._modem_ende()
-        self.modem, self.guete = None, 0.0
+        self.modem, self.guete, self.wpm, self.freq = None, 0.0, 0.0, 0.0
         self.mode = mode
         e = self._e
         if mode in dxm_textmodem.PSK_TEMPO:
@@ -175,6 +184,8 @@ class FreiEmpfang(QObject):
             self.modem = dxm_hell.HellEmpfang(e["f"], e["nachziehen"], e["sperre"])
         elif mode in SPIELARTEN:
             self.modem = hilfs_empfang(mode, e["arten"].get(mode), e["f"], e["sperre"], self.log)
+            if mode == "CW":
+                self.modem.nachziehen = e["nachziehen"]
             pfad, datei = hilfs_programm(mode)
             if not pfad:
                 self.neu.emit(("fehler", "%s: decoder/%s.exe fehlt." % (mode, datei)))
@@ -191,6 +202,11 @@ class FreiEmpfang(QObject):
 
     def _einst(self, e):
         m = self.modem
+        if self.mode == "CW" and m is not None:
+            m.art = art_pruefen("CW", e["arten"].get("CW"))      # nur das Gebetempo – der Empfänger läuft weiter
+            m.nachziehen, m.sperre = e["nachziehen"], e["sperre"]
+            m.frequenz(e["f"])
+            return
         if self.mode in SPIELARTEN and m is not None:
             if art_pruefen(self.mode, e["arten"].get(self.mode)) != m.art:      # andere Spielart: neuer Empfänger
                 m.schliessen()
@@ -231,6 +247,7 @@ class FreiEmpfang(QObject):
         elif self.modem is not None:
             t = self.modem.ton(x)
             self.guete, self.freq = self.modem.guete, self.modem.f
+            self.wpm = getattr(self.modem, "wpm", 0.0)
             if t:
                 self.neu.emit(("text", t))
 
@@ -641,6 +658,7 @@ class FreiSteuerung:
                                 "OLIVIA und CONTESTIA: für sehr schwache Signale; die Spielart steht daneben.\n"
                                 "MT63: breit und schnell, übersteht Schwund und Störträger.\n"
                                 "MFSK, THOR, DOMINOEX: ein springender Ton; die Zahl daneben ist die Geschwindigkeit.\n"
+                                "CW: Morsetelegrafie – der Decoder liest mit, gegeben wird der Text aus dem Eingabefeld.\n"
                                 "APRS: Packet Radio – Standorte, Status und Nachrichten in Paketen mit Prüfsumme.")
         self.freiArt.activated.connect(lambda _i: self.modus_setzen(self.freiArt.currentText()))
         z.addWidget(self.freiArt)
@@ -652,6 +670,9 @@ class FreiSteuerung:
                                      "MT63: Bandbreite in Hz und Verschachtelung (S kurz, L lang – sicherer, aber der Text kommt später).\n"
                                      "MFSK, THOR, DOMINOEX: Geschwindigkeit. Kleinere Zahl: langsamer, schmaler, es reicht weiter.\n"
                                      "Bei diesen erscheint der Text erst einige Sekunden, nachdem er gesendet wurde.\n"
+                                     "CW: das eigene Gebetempo in Wörtern je Minute. Die Gegenstation darf ein anderes Tempo\n"
+                                     "haben – der Decoder erkennt es selbst (5 bis 50 WpM). Betriebszeichen in spitzen Klammern\n"
+                                     "schreiben (AR, SK, KN, BT); „+“ gibt AR, „=“ gibt BT.\n"
                                      "APRS: 1200 Baud für UKW (FM, 144,800 MHz), 300 Baud für Kurzwelle (SSB, Mitte 1700 Hz).\n"
                                      "Eingabe mit „!“ am Anfang sendet den Standort, mit DX Call eine Nachricht dorthin, sonst Status.")
         self.freiSpielart.activated.connect(self._frei_spielart_gewaehlt)
@@ -890,8 +911,9 @@ class FreiSteuerung:
             oli = mode in SPIELARTEN
             self.freiSpielart.setVisible(oli)
             if oli:
-                # diese Empfänger suchen und ziehen selbst nach, jeder in seinem eigenen Bereich um die Rx-Frequenz
-                self.freiAfc.setVisible(False)
+                # diese Empfänger suchen und ziehen selbst nach, jeder in seinem eigenen Bereich um die Rx-Frequenz;
+                # in CW lässt sich das abschalten (dicht belegtes Band: genau auf der gewählten Station bleiben)
+                self.freiAfc.setVisible(mode == "CW")
                 self.freiSpielart.blockSignals(True)
                 self.freiSpielart.clear()
                 self.freiSpielart.addItems(list(SPIELARTEN[mode][0]))
@@ -910,6 +932,8 @@ class FreiSteuerung:
             self.freiArt.setCurrentIndex(max(0, self.freiArt.findText(mode)))
             self.freiArt.blockSignals(False)
             self.freiEingabe.setPlaceholderText(dxm_i18n.tr("Text eingeben – Enter sendet"))
+            if mode == "CW":
+                self.freiEingabe.setPlaceholderText(dxm_i18n.tr("Text eingeben – Enter gibt ihn in CW"))
             if mode == "HELL":
                 self.freiHell.dunkel = bool(self.E.m.get("Dunkel", False))
                 self.freiEingabe.setPlaceholderText(dxm_i18n.tr("Text eingeben – Enter sendet (Großbuchstaben, ohne Umlaute)"))
@@ -917,6 +941,8 @@ class FreiSteuerung:
                 self.freiText.dunkel = bool(self.E.m.get("Dunkel", False))
                 self.freiText.neue_zeile()
                 name = "%s %s" % (mode, self.spielart(mode)) if oli else mode
+                if mode == "CW":
+                    name = "CW · " + dxm_i18n.tr("Geben mit %s") % self.spielart(mode)
                 self.freiText.dazu("— %s %s —\n" % (time.strftime("%H:%M", time.gmtime(dxm_zeit.jetzt())), name), "kopf")
             else:
                 self._sstv_liste_fuellen()
@@ -974,7 +1000,10 @@ class FreiSteuerung:
         self.E.m[ART_SCHLUESSEL[self.mode]] = self.freiSpielart.currentText()
         self.E.speichern()
         self.freiText.neue_zeile()
-        self.freiText.dazu("— %s %s %s —\n" % (time.strftime("%H:%M", time.gmtime(dxm_zeit.jetzt())), self.mode, self.spielart()), "kopf")
+        name = "%s %s" % (self.mode, self.spielart())
+        if self.mode == "CW":
+            name = "CW · " + dxm_i18n.tr("Geben mit %s") % self.spielart()
+        self.freiText.dazu("— %s %s —\n" % (time.strftime("%H:%M", time.gmtime(dxm_zeit.jetzt())), name), "kopf")
         self._frei_einst()
 
     def _frei_leeren(self):
@@ -1070,6 +1099,9 @@ class FreiSteuerung:
         if self.mode == "HELL" and not dxm_hell.sendetext(text):
             self.status("Hellschreiber: In diesem Text ist kein Zeichen, das sich senden lässt.", 8000)
             return
+        if self.mode == "CW" and not dxm_cw.sendetext(text):
+            self.status("CW: In diesem Text ist kein Zeichen, das sich geben lässt.", 8000)
+            return
         self.freiEingabe.clear()
         self._benutzer()
         if self._frei_sendet or self.sender.laeuft():
@@ -1085,6 +1117,9 @@ class FreiSteuerung:
         if (self.freiAfc.isChecked() and mode != "JTTY" and mode not in SPIELARTEN
                 and self.frei.guete >= self.freiSperre.value() and abs(self.frei.freq - f) <= 45):
             f = int(round(self.frei.freq))
+        if (mode == "CW" and self.freiAfc.isChecked() and self.frei.wpm
+                and abs(self.frei.freq - f) <= dxm_cw.FANG):
+            f = int(round(self.frei.freq))          # CW: genau auf den Ton der Gegenstation (Schwebungsnull)
         art = self.spielart(mode)
         if mode == "APRS":
             # aus der Eingabe wird ein Paket: „!…“ = Standort, mit DX Call = Nachricht dorthin, sonst Status
@@ -1172,6 +1207,12 @@ class FreiSteuerung:
             self.freiStand.setText("")
         elif self.mode == "JTTY":
             self.freiStand.setText("JTTY liest alles zwischen 200 und 2900 Hz mit")
+        elif self.mode == "CW":
+            f = self.frei.freq or self.RxFreqSpinBox.value()
+            if self.frei.wpm:
+                self.freiStand.setText("CW auf %d Hz · Gegenstation %d WpM" % (round(f), round(self.frei.wpm)))
+            else:
+                self.freiStand.setText("%s auf %d Hz" % ("CW", round(f)))
         elif self.mode in SPIELARTEN:
             self.freiStand.setText("%s %s auf %d Hz" % (self.mode, self.spielart(), self.RxFreqSpinBox.value()))
         elif self.mode in TEXTARTEN:

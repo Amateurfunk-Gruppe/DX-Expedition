@@ -49,18 +49,19 @@ MODI = {
     "MFSK":   {"perioden": [15], "periode": 15, "jt9": None, "zeichen": "", "sub": [], "start": 0.0},
     "THOR":   {"perioden": [15], "periode": 15, "jt9": None, "zeichen": "", "sub": [], "start": 0.0},
     "DOMINOEX": {"perioden": [15], "periode": 15, "jt9": None, "zeichen": "", "sub": [], "start": 0.0},
+    "CW":     {"perioden": [15], "periode": 15, "jt9": None, "zeichen": "", "sub": [], "start": 0.0},
     "APRS":   {"perioden": [15], "periode": 15, "jt9": None, "zeichen": "", "sub": [], "start": 0.0},
     "SSTV":   {"perioden": [15], "periode": 15, "jt9": None, "zeichen": "", "sub": [], "start": 0.0},
 }
 REIHENFOLGE = ["FT8", "FT4", "FT2", "LQ8", "JS8", "MSK144", "Q65", "JT65", "JT9", "JT4", "FST4", "FST4W", "WSPR", "JTTY", "PSK31",
-               "PSK63", "PSK125", "RTTY", "HELL", "OLIVIA", "CONTESTIA", "MT63", "MFSK", "THOR", "DOMINOEX", "APRS", "SSTV"]
+               "PSK63", "PSK125", "RTTY", "HELL", "OLIVIA", "CONTESTIA", "MT63", "MFSK", "THOR", "DOMINOEX", "CW", "APRS", "SSTV"]
 
 # Betriebsarten ohne Zeittakt: Schreiben von Hand und Bilder (dxm_frei)
 FREI = ("JTTY", "PSK31", "PSK63", "PSK125", "RTTY", "HELL", "OLIVIA", "CONTESTIA", "MT63", "MFSK", "THOR", "DOMINOEX",
-        "APRS", "SSTV")
+        "CW", "APRS", "SSTV")
 # davon die zum Schreiben (Auswahlliste im Schreibfenster); SSTV hat eine eigene Seite
 SCHREIBEN = ("JTTY", "PSK31", "PSK63", "PSK125", "RTTY", "HELL", "OLIVIA", "CONTESTIA", "MT63", "MFSK", "THOR", "DOMINOEX",
-             "APRS")
+             "CW", "APRS")
 # Knopf im Hauptfenster, der für eine Betriebsart ohne eigenen Knopf mit aufleuchtet
 FAMILIE = {"PSK63": "PSK31", "PSK125": "PSK31"}
 
@@ -71,7 +72,7 @@ GLEICHER_TAKT = ("FT8", "LQ8", "JS8")
 KURZ = {"FT8": "FT8", "FT4": "FT4", "FT2": "FT2", "LQ8": "LQ8", "JS8": "JS8", "MSK144": "MSK", "Q65": "Q65", "JT65": "J65",
         "JT9": "JT9", "JT4": "JT4", "FST4": "FS4", "FST4W": "FSW", "WSPR": "WSP", "JTTY": "JTY", "PSK31": "PSK",
         "PSK63": "P63", "PSK125": "P12", "RTTY": "RTY", "HELL": "HEL", "OLIVIA": "OLI", "CONTESTIA": "CON", "MT63": "MT6",
-        "MFSK": "MFK", "THOR": "THO", "DOMINOEX": "DOM", "APRS": "APR", "SSTV": "STV"}
+        "MFSK": "MFK", "THOR": "THO", "DOMINOEX": "DOM", "CW": "MOR", "APRS": "APR", "SSTV": "STV"}
 _VON_KURZ = {v: k for k, v in KURZ.items()}
 # frühere Schreibweise der Spalte (Zeichen wie in WSJT-X) – wird beim Lesen einer Zeile weiter verstanden
 _VON_ZEICHEN = {"~": "FT8", "+": "FT4", "#": "JT65", "@": "JT9", "$": "JT4", ":": "Q65", "&": "MSK144", "`": "FST4"}
@@ -84,7 +85,8 @@ FARBE = {"FT8": "#ff6699", "FT4": "#ff0099", "FT2": "#ffb000", "LQ8": "#ffe066",
          "Q65": "#99ff33", "JT65": "#66ff66", "JT9": "#6699ff", "JT4": "#cc99ff", "FST4": "#99ff66", "FST4W": "#6699ff",
          "WSPR": "#ff66ff", "JTTY": "#5eead4", "PSK31": "#fdba74", "PSK63": "#fb923c", "PSK125": "#f59e0b",
          "RTTY": "#c4b5fd", "HELL": "#bef264", "OLIVIA": "#f0abfc", "CONTESTIA": "#f9a8d4", "MT63": "#93c5fd",
-         "MFSK": "#86efac", "THOR": "#fcd34d", "DOMINOEX": "#d8b4fe", "APRS": "#7dd3fc", "SSTV": "#fca5a5"}
+         "MFSK": "#86efac", "THOR": "#fcd34d", "DOMINOEX": "#d8b4fe", "CW": "#e2e8f0", "APRS": "#7dd3fc",
+         "SSTV": "#fca5a5"}
 
 
 def farbe(mode):

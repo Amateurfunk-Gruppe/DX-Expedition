@@ -21,9 +21,9 @@ HIER = os.path.dirname(os.path.abspath(__file__))
 REGIONEN = ["ALL", "R1", "R2", "R3"]
 REGION_TEXT = {"ALL": "Alle", "R1": "Region 1", "R2": "Region 2", "R3": "Region 3"}
 # Betriebsarten wie WSJT-X (Modes::Mode), dazu FT2, LQ8, JS8, JTTY, PSK31, PSK63, PSK125, RTTY, HELL, OLIVIA, CONTESTIA,
-# MT63, MFSK, THOR, DOMINOEX, APRS und SSTV
+# MT63, MFSK, THOR, DOMINOEX, CW, APRS und SSTV
 MODI = ["ALL", "FT8", "FT4", "FT2", "LQ8", "JS8", "MSK144", "Q65", "JT65", "JT9", "JT4", "FST4", "FST4W", "WSPR", "JTTY",
-        "PSK31", "PSK63", "PSK125", "RTTY", "HELL", "OLIVIA", "CONTESTIA", "MT63", "MFSK", "THOR", "DOMINOEX", "APRS", "SSTV",
+        "PSK31", "PSK63", "PSK125", "RTTY", "HELL", "OLIVIA", "CONTESTIA", "MT63", "MFSK", "THOR", "DOMINOEX", "CW", "APRS", "SSTV",
         "Echo", "FreqCal"]
 # Namen in .qrg.json (WSJT-X IARURegions::name, Modes::name)
 REGION_JSON = {"ALL": "All", "R1": "Region 1", "R2": "Region 2", "R3": "Region 3"}

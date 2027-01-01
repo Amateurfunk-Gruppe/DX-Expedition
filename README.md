@@ -14,7 +14,7 @@ Entwickelt von Dietmar, DN9REH. Bis Version 1.3.165 hieß das Programm „WSJT-X
   der installierten WS- bzw. WSJT-X-Version; Sendesignale aller Betriebsarten wie WSJT-X
 - LQ8 ([lq8.org](https://lq8.org)) mit QSO-Ablauf in vier Schritten und JS8 (wie JS8Call) mit freiem Text –
   Empfang und Senden, Decoder und Sender aus den offenen Quelltexten (lq_lib, JS8Call)
-- JTTY, PSK31, PSK63, PSK125, RTTY, Hellschreiber, Olivia, Contestia, MT63, MFSK, THOR und DominoEX (schreiben von Hand), APRS/Packet Radio und SSTV (Bilder, 13 Bildarten) – Empfang und Senden ohne Zeittakt
+- JTTY, PSK31, PSK63, PSK125, RTTY, Hellschreiber, Olivia, Contestia, MT63, MFSK, THOR und DominoEX (schreiben von Hand), CW (Morsetelegrafie mit Decoder), APRS/Packet Radio und SSTV (Bilder, 13 Bildarten) – Empfang und Senden ohne Zeittakt
 - Mitlesen: FT8, LQ8 und JS8 gleichzeitig aus derselben Aufnahme, Spalte „Mode“ in der Bandaktivität
 - Funkgerät-Steuerung über CAT (Hamlib), Test CAT / Test PTT, Hamlib aktualisieren
 - Funkgerät auch über Ham Radio Deluxe: Rig „Ham Radio Deluxe“, Netzwerkserver 127.0.0.1:7809 (HRD Rig Control behält den COM-Port)
@@ -23,8 +23,9 @@ Entwickelt von Dietmar, DN9REH. Bis Version 1.3.165 hieß das Programm „WSJT-X
 - A-priori-Dekodierung wie WSJT-X mit DX-Rufzeichen und QSO-Stand, dazu a7 und a8
 - FT8-Mehrkern-Decoder wie WS (schaltbar, nutzt jt9 aus WS/WSJT-X ab 3.0)
 - Beide FT8-Decoder zugleich (schaltbar): eigener und Mehrkern-Decoder dekodieren gemeinsam, jede Nachricht erscheint einmal
-- Warteliste mit Doppel-Nachricht wie DXpeditionen, Wait & Pounce für gesuchte Stationen
-- AutoCall: ruft von selbst Stationen an, die CQ rufen, mit Filtern und Contest-Schalter (Menü Werkzeuge)
+- Warteliste mit Doppel-Nachricht wie DXpeditionen, Wait & Pounce für gesuchte Stationen (Menü Werkzeuge oder Kasten „Automatik“)
+- AutoCall: ruft von selbst Stationen an, die CQ rufen – bei Tx aus und zwischen den eigenen CQ-Rufen; wer einen selbst ruft, geht vor. Mit Filtern und Contest-Schalter (Menü Werkzeuge oder Kasten „Automatik“)
+- Frequenzanzeige mit Ziffernwahl: Klick auf eine Ziffer setzt ein Dreieck darüber, das Mausrad verstellt genau diese Stelle (10 Hz bis 10 MHz)
 - Hound-Betrieb für DX-Expeditionen (Knopf H), auch mit SuperFox: Sendungen der Fox werden gelesen, die Station online geprüft
 - Sperre für CQ DX: Stationen aus dem eigenen Kontinent, die CQ DX rufen, werden nicht angerufen (abschaltbar)
 - Contest-Betrieb wie WSJT-X: WW Digi, ARRL Digi und NA VHF (Locator-Austausch), FT Roundup (RST + laufende Nummer)
@@ -39,8 +40,8 @@ Entwickelt von Dietmar, DN9REH. Bis Version 1.3.165 hieß das Programm „WSJT-X
 - Band-Spektrum vom Funkgerät (IC-7300, IC-705, IC-9700, IC-7610): SPAN, REF, Klick stimmt ab
 - Fahne und Land neben jedem Rufzeichen, Info-Fenster zu jeder Zeile mit „Übernehmen“
 
-**JTTY, PSK31, PSK63, PSK125, RTTY, Hellschreiber, Olivia, Contestia, MT63, MFSK, THOR, DominoEX, APRS und SSTV** (neu ab 1.3.179, PSK63 und PSK125 ab 1.3.190, Hellschreiber ab 1.3.192, Olivia und Contestia ab 1.3.193, MT63, MFSK, THOR und DominoEX ab 1.3.194, APRS ab 1.3.195; bisher mit Testsignalen geprüft, noch nicht im Funkbetrieb)
-- Knöpfe in der zweiten Spalte neben FT8 bis JT65 (alle Betriebsarten haben dort einen Knopf) oder Menü Modus. Anstelle der Bandaktivität erscheint ein Schreib- bzw. Bildfenster.
+**JTTY, PSK31, PSK63, PSK125, RTTY, Hellschreiber, Olivia, Contestia, MT63, MFSK, THOR, DominoEX, CW, APRS und SSTV** (neu ab 1.3.179, PSK63 und PSK125 ab 1.3.190, Hellschreiber ab 1.3.192, Olivia und Contestia ab 1.3.193, MT63, MFSK, THOR und DominoEX ab 1.3.194, APRS ab 1.3.195, CW ab 1.3.196; bisher mit Testsignalen geprüft, noch nicht im Funkbetrieb)
+- Knöpfe in der zweiten Spalte neben FT8 bis JT65 (JTTY, PSK31, RTTY, SSTV) oder Menü Modus; die übrigen stehen im Menü Modus und in der Auswahl im Schreibfenster. Anstelle der Bandaktivität erscheint ein Schreib- bzw. Bildfenster.
 - **Schreiben:** Text eingeben, Enter sendet sofort auf der Rx-Frequenz. Rechte Maustaste auf die Textknöpfe ändert sie.
   Doppelklick auf ein Rufzeichen im Text übernimmt es als DX Call. JTTY zeigt alle Stationen zwischen 200 und 2900 Hz.
 - **Hellschreiber (HELL, Feld-Hell):** Menü Modus oder die Auswahl im Schreibfenster. Die Schrift kommt als Bildstreifen an und
@@ -62,6 +63,17 @@ Entwickelt von Dietmar, DN9REH. Bis Version 1.3.165 hieß das Programm „WSJT-X
   Fehlerkorrektur (MFSK16 und THOR16 werden noch bei rund -8 dB fehlerfrei gelesen), DominoEX nicht – dort fehlt öfter der
   Anfang einer Sendung. MFSK verlangt genaues Abstimmen (wenige Hz), THOR und DominoEX verzeihen 50 Hz. Gerechnet wird mit
   den Betriebsarten aus fldigi (decoder/dxm_fldigi.exe); die Spielarten 5, 11 und 22 und die Bildübertragung fehlen.
+- **CW (Morsetelegrafie):** Menü Modus oder die Auswahl im Schreibfenster; daneben das eigene Gebetempo (10 bis 40 WpM).
+  Empfang mit dem Decoder der CW-Konsole: Er liest die Station auf der Rx-Frequenz (beim Wechsel nach CW 700 Hz), erkennt
+  ihr Tempo selbst (5 bis 50 WpM) und kommt mit Handtastung zurecht. Mit „Frequenz nachziehen“ sucht er bis 150 Hz neben
+  der Rx-Frequenz und folgt der Station; ohne bleibt er genau dort (dicht belegtes Band) – die Rx-Frequenz muss dann auf
+  20 Hz stimmen. Die Rauschsperre stellt hier die Empfindlichkeit des Decoders. Fehlerfrei bis etwa -3 dB Rauschabstand
+  (bezogen auf 2500 Hz), darunter nehmen die Fehler schnell zu; die zweite Stufe der CW-Konsole für sehr schwache Signale
+  (DeepCW) ist nicht dabei. Senden: Der Text aus der Eingabezeile wird als getasteter Ton gegeben, das Funkgerät bleibt
+  in USB wie bei FT8 – in der Luft ist das ein gewöhnliches CW-Signal auf Arbeitsfrequenz + Ton. Eingetragen sind die
+  CW-Aktivitätszentren der IARU Region 1, jeweils 700 Hz tiefer (28,0543 MHz + 700 Hz Ton = 28,055 MHz). Wie bei FT8
+  ohne ALC-Ausschlag aussteuern, sonst entstehen Tastklicks und Nebentöne. Mit „Frequenz nachziehen“ wird genau auf dem
+  Ton der Gegenstation geantwortet. Betriebszeichen in spitzen Klammern (`<AR>`, `<SK>`, `<KN>`); „ß“ wird als SS gegeben.
 - **APRS (Packet Radio, AX.25):** Menü Modus oder die Auswahl im Schreibfenster; daneben 1200 Baud (UKW in FM: 144,800 MHz,
   432,500 MHz – das Funkgerät selbst auf FM stellen) oder 300 Baud (Kurzwelle in SSB, Mitte der beiden Töne 1700 Hz).
   Jedes Paket erscheint als Zeile: wer, über welchen Umsetzer, was – Standort mit Locator, Entfernung und Richtung,
@@ -74,7 +86,7 @@ Entwickelt von Dietmar, DN9REH. Bis Version 1.3.165 hieß das Programm „WSJT-X
   „SSTV“ gespeichert. Zum Senden ein Bild wählen; Text oben und Rufzeichen unten kommen hinein.
 - **Logbuch:** JTTY als MODE MFSK mit SUBMODE JTTY (wie WSJT-X), PSK31, PSK63 und PSK125 als PSK mit SUBMODE, RTTY, HELL und SSTV unter ihrem Namen,
   Olivia als OLIVIA mit der Spielart als SUBMODE („OLIVIA 8/250“), Contestia als CONTESTI, MT63 als MT63, MFSK als MFSK mit
-  SUBMODE („MFSK16“), THOR als THOR, DominoEX als DOMINO, APRS als PKT.
+  SUBMODE („MFSK16“), THOR als THOR, DominoEX als DOMINO, CW als CW, APRS als PKT.
 
 **FT8, LQ8 und JS8 gleichzeitig** (neu ab 1.3.167, bisher mit Testsignalen geprüft, noch nicht im Funkbetrieb)
 - **Mitlesen:** Menü Modus → „FT8 mitlesen“, „LQ8 mitlesen“, „JS8 mitlesen“. Die gewählte Betriebsart wird immer
@@ -141,7 +153,7 @@ Alle Änderungen je Version: [Versionen.txt](Versionen.txt)
 
 - Windows 10 oder 11
 - [Python 3](https://www.python.org/downloads/) (bei der Installation „Add Python to PATH“ anhaken)
-- WSJT-X oder WS installiert für den Decoder jt9 aller Betriebsarten außer FT8, LQ8, JS8, JTTY, PSK31, PSK63, PSK125, RTTY, HELL, OLIVIA, CONTESTIA, MT63, MFSK, THOR, DOMINOEX, APRS und SSTV (beim ersten Start werden Rufzeichen,
+- WSJT-X oder WS installiert für den Decoder jt9 aller Betriebsarten außer FT8, LQ8, JS8, JTTY, PSK31, PSK63, PSK125, RTTY, HELL, OLIVIA, CONTESTIA, MT63, MFSK, THOR, DOMINOEX, CW, APRS und SSTV (beim ersten Start werden Rufzeichen,
   Locator und Funkgerät aus deren Einstellungen übernommen – dort wird nichts verändert). Hamlib für CAT ist dabei
   (Ordner `hamlib-win64`), CAT geht also auch ohne WS oder WSJT-X.
 - Funkgerät mit CAT und Soundkarte bzw. USB-Audio, wie bei WSJT-X
