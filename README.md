@@ -14,7 +14,7 @@ Entwickelt von Dietmar, DN9REH. Bis Version 1.3.165 hieß das Programm „WSJT-X
   der installierten WS- bzw. WSJT-X-Version; Sendesignale aller Betriebsarten wie WSJT-X
 - LQ8 ([lq8.org](https://lq8.org)) mit QSO-Ablauf in vier Schritten und JS8 (wie JS8Call) mit freiem Text –
   Empfang und Senden, Decoder und Sender aus den offenen Quelltexten (lq_lib, JS8Call)
-- JTTY, PSK31 und RTTY (schreiben von Hand) und SSTV (Bilder, 13 Bildarten) – Empfang und Senden ohne Zeittakt
+- JTTY, PSK31, PSK63, PSK125, RTTY, Hellschreiber, Olivia, Contestia, MT63, MFSK, THOR und DominoEX (schreiben von Hand), APRS/Packet Radio und SSTV (Bilder, 13 Bildarten) – Empfang und Senden ohne Zeittakt
 - Mitlesen: FT8, LQ8 und JS8 gleichzeitig aus derselben Aufnahme, Spalte „Mode“ in der Bandaktivität
 - Funkgerät-Steuerung über CAT (Hamlib), Test CAT / Test PTT, Hamlib aktualisieren
 - Funkgerät auch über Ham Radio Deluxe: Rig „Ham Radio Deluxe“, Netzwerkserver 127.0.0.1:7809 (HRD Rig Control behält den COM-Port)
@@ -22,7 +22,10 @@ Entwickelt von Dietmar, DN9REH. Bis Version 1.3.165 hieß das Programm „WSJT-X
 - Auto-Seq, CQ-Antwort, Watchdog, Empfangsmeldungen an PSK Reporter
 - A-priori-Dekodierung wie WSJT-X mit DX-Rufzeichen und QSO-Stand, dazu a7 und a8
 - FT8-Mehrkern-Decoder wie WS (schaltbar, nutzt jt9 aus WS/WSJT-X ab 3.0)
+- Beide FT8-Decoder zugleich (schaltbar): eigener und Mehrkern-Decoder dekodieren gemeinsam, jede Nachricht erscheint einmal
 - Warteliste mit Doppel-Nachricht wie DXpeditionen, Wait & Pounce für gesuchte Stationen
+- AutoCall: ruft von selbst Stationen an, die CQ rufen, mit Filtern und Contest-Schalter (Menü Werkzeuge)
+- Hound-Betrieb für DX-Expeditionen (Knopf H), auch mit SuperFox: Sendungen der Fox werden gelesen, die Station online geprüft
 - Sperre für CQ DX: Stationen aus dem eigenen Kontinent, die CQ DX rufen, werden nicht angerufen (abschaltbar)
 - Contest-Betrieb wie WSJT-X: WW Digi, ARRL Digi und NA VHF (Locator-Austausch), FT Roundup (RST + laufende Nummer)
 - Reiter „Contests“: Contest-Kalender aus ICS-Dateien und ICS-Adressen, laufende und FT8/FT4-Conteste hervorgehoben
@@ -36,13 +39,42 @@ Entwickelt von Dietmar, DN9REH. Bis Version 1.3.165 hieß das Programm „WSJT-X
 - Band-Spektrum vom Funkgerät (IC-7300, IC-705, IC-9700, IC-7610): SPAN, REF, Klick stimmt ab
 - Fahne und Land neben jedem Rufzeichen, Info-Fenster zu jeder Zeile mit „Übernehmen“
 
-**JTTY, PSK31, RTTY und SSTV** (neu ab 1.3.179, bisher mit Testsignalen geprüft, noch nicht im Funkbetrieb)
+**JTTY, PSK31, PSK63, PSK125, RTTY, Hellschreiber, Olivia, Contestia, MT63, MFSK, THOR, DominoEX, APRS und SSTV** (neu ab 1.3.179, PSK63 und PSK125 ab 1.3.190, Hellschreiber ab 1.3.192, Olivia und Contestia ab 1.3.193, MT63, MFSK, THOR und DominoEX ab 1.3.194, APRS ab 1.3.195; bisher mit Testsignalen geprüft, noch nicht im Funkbetrieb)
 - Knöpfe in der zweiten Spalte neben FT8 bis JT65 (alle Betriebsarten haben dort einen Knopf) oder Menü Modus. Anstelle der Bandaktivität erscheint ein Schreib- bzw. Bildfenster.
 - **Schreiben:** Text eingeben, Enter sendet sofort auf der Rx-Frequenz. Rechte Maustaste auf die Textknöpfe ändert sie.
   Doppelklick auf ein Rufzeichen im Text übernimmt es als DX Call. JTTY zeigt alle Stationen zwischen 200 und 2900 Hz.
+- **Hellschreiber (HELL, Feld-Hell):** Menü Modus oder die Auswahl im Schreibfenster. Die Schrift kommt als Bildstreifen an und
+  wird mit dem Auge gelesen – nichts wird dekodiert. Jede Zeile steht zweimal übereinander, eine davon ist immer vollständig.
+  Eigene Aussendungen stehen in Rot im Streifen. Gesendet werden Großbuchstaben, Ziffern und Satzzeichen; das Rufzeichen der
+  Gegenstation trägt man von Hand in „DX Call“ ein. Mausrad blättert zurück.
+- **Olivia und Contestia:** Menü Modus oder die Auswahl im Schreibfenster; daneben die Spielart (Töne/Bandbreite, z. B. 8/250) –
+  beide Stationen brauchen dieselbe. Für sehr schwache und gestörte Signale: Olivia 8/250 wird noch bei rund -11 dB fehlerfrei
+  gelesen. Der Text erscheint einige Sekunden verzögert. Die Mitte des Signals liegt üblich 1500 Hz über der Arbeitsfrequenz;
+  das Programm stellt die Rx-Frequenz beim Wechsel darauf. Gerechnet wird mit der Olivia-Bibliothek aus fldigi
+  (decoder/dxm_olivia.exe). Contestia ist gut doppelt so schnell, kennt nur Großbuchstaben und reicht etwas weniger weit.
+- **MT63:** Menü Modus oder die Auswahl im Schreibfenster; daneben die Spielart (Bandbreite 500, 1000 oder 2000 Hz und
+  Verschachtelung S kurz / L lang, ab Werk 500L). 64 Träger nebeneinander – klingt wie Rauschen, übersteht Schwund und
+  Störträger, 5 bis 20 Zeichen je Sekunde. Die Gegenstation muss auf ein Achtel der Bandbreite genau abgestimmt sein.
+  Kurze Durchgänge kommen nur in den langen Spielarten (L) sicher an. Gerechnet wird mit dem MT63-Kern aus fldigi
+  (decoder/dxm_mt63.exe).
+- **MFSK, THOR und DominoEX:** Menü Modus oder die Auswahl im Schreibfenster; daneben die Geschwindigkeit (MFSK 8, 16, 32, 64;
+  THOR und DominoEX 4, 8, 16). Ein Ton, der zwischen eng benachbarten Tonhöhen springt. MFSK und THOR haben eine
+  Fehlerkorrektur (MFSK16 und THOR16 werden noch bei rund -8 dB fehlerfrei gelesen), DominoEX nicht – dort fehlt öfter der
+  Anfang einer Sendung. MFSK verlangt genaues Abstimmen (wenige Hz), THOR und DominoEX verzeihen 50 Hz. Gerechnet wird mit
+  den Betriebsarten aus fldigi (decoder/dxm_fldigi.exe); die Spielarten 5, 11 und 22 und die Bildübertragung fehlen.
+- **APRS (Packet Radio, AX.25):** Menü Modus oder die Auswahl im Schreibfenster; daneben 1200 Baud (UKW in FM: 144,800 MHz,
+  432,500 MHz – das Funkgerät selbst auf FM stellen) oder 300 Baud (Kurzwelle in SSB, Mitte der beiden Töne 1700 Hz).
+  Jedes Paket erscheint als Zeile: wer, über welchen Umsetzer, was – Standort mit Locator, Entfernung und Richtung,
+  Status, Nachricht, Wetter, Objekt; Unbekanntes bleibt, wie es gesendet wurde. Gelesen werden auch die gepackte
+  Schreibweise und die Kurzform der Handfunkgeräte (Mic-E). Die Prüfsumme entscheidet: Ein Paket kommt fehlerfrei oder
+  gar nicht; ein einzelner Fehler wird berichtigt. Senden aus der Eingabezeile: „!“ am Anfang schickt den eigenen Standort
+  (Mitte des Locatorfelds, der Rest ist der Kommentar), mit eingetragenem DX Call geht eine Nachricht dorthin, sonst ein
+  Status an alle. Kein Umsetzer, kein Internet-Anschluss, keine selbsttätigen Aussendungen (auch keine Bestätigungen).
 - **SSTV:** Die Bildart wird an der Kennung erkannt, ohne Kennung am Zeilentakt. Bilder werden im Datenordner unter
   „SSTV“ gespeichert. Zum Senden ein Bild wählen; Text oben und Rufzeichen unten kommen hinein.
-- **Logbuch:** JTTY als MODE MFSK mit SUBMODE JTTY (wie WSJT-X), PSK31 als PSK/PSK31, RTTY und SSTV unter ihrem Namen.
+- **Logbuch:** JTTY als MODE MFSK mit SUBMODE JTTY (wie WSJT-X), PSK31, PSK63 und PSK125 als PSK mit SUBMODE, RTTY, HELL und SSTV unter ihrem Namen,
+  Olivia als OLIVIA mit der Spielart als SUBMODE („OLIVIA 8/250“), Contestia als CONTESTI, MT63 als MT63, MFSK als MFSK mit
+  SUBMODE („MFSK16“), THOR als THOR, DominoEX als DOMINO, APRS als PKT.
 
 **FT8, LQ8 und JS8 gleichzeitig** (neu ab 1.3.167, bisher mit Testsignalen geprüft, noch nicht im Funkbetrieb)
 - **Mitlesen:** Menü Modus → „FT8 mitlesen“, „LQ8 mitlesen“, „JS8 mitlesen“. Die gewählte Betriebsart wird immer
@@ -52,7 +84,10 @@ Entwickelt von Dietmar, DN9REH. Bis Version 1.3.165 hieß das Programm „WSJT-X
   auf eine JS8-Zeile öffnet sich die Chat-Seite mit der Station als Empfänger. Frequenz und Fenster bleiben stehen.
 - **Wechsel setzt zurück:** Bei jedem Wechsel der Betriebsart endet eine laufende Aussendung, Tx geht aus,
   QSO-Ablauf und Hound werden zurückgesetzt.
-- **Hound** (Fox/Hound) gibt es nur in FT8.
+- **Hound** (Fox/Hound) gibt es nur in FT8. Mit Knopf H liest das Programm auch **SuperFox**-Sendungen: in der
+  1. Periode neben FT8, jede Antwort der Fox als eigene Zeile. Gerufen wird wie gewohnt; nach dem Rapport der Fox
+  folgt R-xx auf der eigenen Frequenz, nach RR73 der Logbucheintrag. Die Prüfzahl der Fox wird wie in WSJT-X bei
+  www.9dx.cc nachgefragt (Menü Dekodieren, abschaltbar). SuperFox senden kann das Programm nicht – das tut nur die Fox.
 - **LQ8:** vier Schritte – CQ · Anruf mit Locator und Rapport (Tx1) · „R + Rapport“ (Tx3) · 73 (Tx4). Rapporte von
   -26 bis +05 dB. Die Sammelantwort einer DX-Station an zwei Anrufer wird verstanden, aber nicht selbst gesendet.
 - **JS8:** Seite „JS8“ mit Verlauf, Eingabefeld und „Senden“; Geschwindigkeiten Normal, Schnell, Turbo, Langsam.
@@ -106,7 +141,7 @@ Alle Änderungen je Version: [Versionen.txt](Versionen.txt)
 
 - Windows 10 oder 11
 - [Python 3](https://www.python.org/downloads/) (bei der Installation „Add Python to PATH“ anhaken)
-- WSJT-X oder WS installiert für den Decoder jt9 aller Betriebsarten außer FT8, LQ8, JS8, JTTY, PSK31, RTTY und SSTV (beim ersten Start werden Rufzeichen,
+- WSJT-X oder WS installiert für den Decoder jt9 aller Betriebsarten außer FT8, LQ8, JS8, JTTY, PSK31, PSK63, PSK125, RTTY, HELL, OLIVIA, CONTESTIA, MT63, MFSK, THOR, DOMINOEX, APRS und SSTV (beim ersten Start werden Rufzeichen,
   Locator und Funkgerät aus deren Einstellungen übernommen – dort wird nichts verändert). Hamlib für CAT ist dabei
   (Ordner `hamlib-win64`), CAT geht also auch ohne WS oder WSJT-X.
 - Funkgerät mit CAT und Soundkarte bzw. USB-Audio, wie bei WSJT-X

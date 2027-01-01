@@ -8,6 +8,10 @@ Was ist das?
     dxm_lq.exe    LQ8: Decoder und Sendesignal (Bibliothek lq_lib, lq8.org)
     dxm_js8.exe   JS8: Decoder und Sendesignal (aus dem Quelltext von JS8Call)
     dxm_jtty.exe  JTTY: Decoder und Tonfolge (aus dem Quelltext von WSJT-X)
+    dxm_sfox.exe  SuperFox: Empfänger für die Sendungen einer Fox-Station (aus dem Quelltext von WSJT-X)
+    dxm_olivia.exe  Olivia und Contestia: Sendesignal und Empfang (Bibliothek von Pawel Jalocha aus dem Quelltext von fldigi)
+    dxm_mt63.exe    MT63: Sendesignal und Empfang (MT63-Kern von Pawel Jalocha aus dem Quelltext von fldigi)
+    dxm_fldigi.exe  MFSK, THOR und DominoEX: Sendesignal und Empfang (die Betriebsarten aus dem Quelltext von fldigi)
   Empfang aller übrigen Betriebsarten erledigt der Original-Decoder jt9.exe bzw. wsprd.exe aus
   der installierten WS- oder WSJT-X-Version (wird automatisch gesucht).
 
@@ -74,7 +78,66 @@ JTTY (dxm_jtty.exe)
                        U|Nummer|Stand|Hz|dB|Beginn|Text   (Aufbau der Eingabe: Quelltext/dxm_jtty.f90)
   Quelle: WSJT-X, github.com/WSJTX/wsjtx, Stand v3.3.0-beta14 vom 22.12.2026, Ordner lib/jtty, unverändert.
   Bauen: bauen/bauen_jtty.py (Anleitung am Anfang der Datei). Braucht libfftw3f-3.dll neben sich.
-  PSK31, RTTY und SSTV rechnet das Programm selbst (dxm_textmodem.py, dxm_sstv.py).
+  PSK31, PSK63, PSK125, RTTY, Hellschreiber und SSTV rechnet das Programm selbst (dxm_textmodem.py, dxm_hell.py, dxm_sstv.py).
+
+SuperFox (dxm_sfox.exe)
+  dxm_sfox datei.wav [SyncHz] [ToleranzHz]
+      datei.wav: eine FT8-Periode (15 s, 12000 Hz, 16 Bit, ein Kanal). SyncHz: unterster Ton der SuperFox-Sendung,
+      üblich 750. ToleranzHz: Suchbereich, Vorgabe 50.
+      Ausgabe je Nachricht der Fox wie in WSJT-X:   hhmmss dB DT Hz ~  NACHRICHT
+      dazu die Prüfzahl der Fox:                    hhmmss dB DT Hz ~  $VERIFY$ RUFZEICHEN 123456
+      am Schluss:  ENDE
+  Das Programm ruft ihn im Hound-Betrieb in der 1. Periode (00 und 30 s) neben dem FT8-Decoder auf
+  (Menü Dekodieren → „SuperFox lesen“). Die Prüfzahl fragt es wie WSJT-X bei www.9dx.cc nach (abschaltbar).
+  Quelle: WSJT-X, github.com/WSJTX/wsjtx, Stand v3.2.0-rc1 (567ad29 vom 23.09.2026), Ordner lib/superfox, unverändert.
+  Dazu kommen nur Quelltext/dxm_sfox.f90 (liest die Datei und ruft sfrx_sub auf; enthält außerdem das Unterprogramm
+  unpackgrid unverändert aus lib/wsprcode/wspr_old_subs.f90) und Quelltext/dxm_sfox_hilfe.c (Prüfsumme CRC-14 ohne
+  die Boost-Bibliothek). Gesendet wird SuperFox von diesem Programm nicht – das tut nur die Fox.
+  Bauen: bauen/bauen_sfox.py (Anleitung am Anfang der Datei). Braucht libfftw3f-3.dll neben sich.
+
+Olivia und Contestia (dxm_olivia.exe)
+  dxm_olivia tx olivia|contestia <Töne> <Bandbreite> <Mittenfrequenz Hz> [Starttöne 1|0]
+      Text über die Standardeingabe; Ausgabe: der Ton, roh, float32, 8000 Hz, ein Kanal.
+  dxm_olivia rx olivia|contestia <Töne> <Bandbreite> <Mittenfrequenz Hz> <Schwelle>
+      läuft mit, bekommt den Ton in Rahmen über die Standardeingabe (int32 Anzahl, dann int16-Werte bei 8000 Hz)
+      und meldet zeilenweise:  Z <Code>  je empfangenem Zeichen,  S <Signal/Rauschen> <Ablage Hz> <Werte>  als Zustand.
+      Aufbau der Eingabe und der Einstellungen: am Anfang von Quelltext/dxm_olivia.cpp.
+  Quelle: fldigi 4.1.23 (github.com/w1hkj/fldigi, Stand 61b97f4 vom 23.06.2022), Ordner src/include/jalocha,
+  unverändert: pj_mfsk.h und die Dateien daneben von Pawel Jalocha. Dazu kommt nur Quelltext/dxm_olivia.cpp – es
+  stellt Sender und Empfänger so ein wie fldigi (olivia.cxx, contestia.cxx) und reicht Ton und Zeichen durch.
+  Bauen: bauen/bauen_olivia.py (Anleitung am Anfang der Datei).
+
+MT63 (dxm_mt63.exe)
+  dxm_mt63 tx <Bandbreite 500|1000|2000> <lang 0|1> <Mittenfrequenz Hz> [Sekunden Starttöne] [Vorlauf]
+      Text über die Standardeingabe; Ausgabe: der Ton, roh, float32, 8000 Hz, ein Kanal.
+      Vorlauf: so viele Füllzeichen gehen dem Text voraus (der Empfänger der Gegenstation rastet in dieser Zeit ein).
+  dxm_mt63 rx <Bandbreite> <lang 0|1> <Mittenfrequenz Hz> [lange Mittelung 0|1]
+      läuft mit, bekommt den Ton in Rahmen über die Standardeingabe (int32 Anzahl, dann int16-Werte bei 8000 Hz)
+      und meldet zeilenweise:  Z <Code>  je Zeichen,  S <Signal/Rauschen> <Ablage Hz> <Werte> <eingerastet>  als Zustand.
+  Quelle: fldigi 4.1.23 (github.com/w1hkj/fldigi, Stand 61b97f4 vom 23.06.2022), unverändert: src/mt63/mt63base.cxx,
+  dsp.cxx und die Tabellen daneben, src/include/mt63base.h und dsp.h. Dazu kommt nur Quelltext/dxm_mt63.cpp – es stellt
+  Sender und Empfänger so ein wie fldigi (mt63.cxx) und reicht Ton und Zeichen durch.
+  Der Kern benutzt Speicher, bevor er ihn beschrieben hat (Filtergedächtnis des Empfängers; die FFT-Größe in der
+  Voreinstellung). dxm_mt63.cpp gibt deshalb jeden Speicher genullt heraus und stellt zweimal vor, wie fldigi es tut.
+  Ohne das hing das Ergebnis vom Zufall ab.
+  Bauen: bauen/bauen_mt63.py (Anleitung am Anfang der Datei).
+
+MFSK, THOR und DominoEX (dxm_fldigi.exe)
+  dxm_fldigi tx <Betriebsart> <Mittenfrequenz Hz>
+      Text über die Standardeingabe; Ausgabe: der Ton, roh, float32, 8000 Hz, ein Kanal.
+  dxm_fldigi rx <Betriebsart> <Mittenfrequenz Hz>
+      läuft mit wie oben und meldet:  Z <Code>  je Zeichen,  S <Güte 0…100> <Frequenz Hz> <Werte>  als Zustand.
+  Betriebsarten: MFSK8 MFSK16 MFSK32 MFSK64 · THOR4 THOR8 THOR16 · DOMINOEX4 DOMINOEX8 DOMINOEX16
+      (die fldigi mit 8000 Hz rechnet; die Spielarten 5, 11 und 22 rechnen mit 11025 Hz und fehlen hier).
+  Quelle: fldigi 4.1.23 (wie oben), unverändert: src/mfsk/mfsk.cxx, interleave.cxx, mfskvaricode.cxx, src/thor/thor.cxx,
+  thorvaricode.cxx, src/dominoex/dominoex.cxx, dominovar.cxx, src/filters/filters.cxx, fftfilt.cxx, viterbi.cxx,
+  src/misc/misc.cxx und die zugehörigen Dateien aus src/include.
+  fldigi hängt diese Betriebsarten an seine Oberfläche (FLTK) und seine Soundkarte. Das ersetzt hier ein Gerüst:
+  Quelltext/geruest/ enthält gleichnamige, kurze Dateien (modem.h, fl_digi.h, configuration.h, status.h …), die nur
+  bereitstellen, was die Betriebsarten selbst benutzen; Quelltext/dxm_fldigi.cpp nimmt Ton und Zeichen entgegen.
+  Bildübertragung (MFSK-Bild, THOR-Bild) und Nebentext gibt es hier nicht. Einstellungen wie fldigi ab Werk,
+  bis auf „slowcpu“ (aus: liest besser, kostet hier nichts).
+  Bauen: bauen/bauen_fldigi.py (Anleitung am Anfang der Datei).
 
 Dateien
   dxm_tx.exe          Sender für FT8, FT4, FST4, FST4W, Q65, JT65, JT9, JT4, WSPR, MSK144:
@@ -85,6 +148,11 @@ Dateien
   dxm_ft8tx.exe       früherer FT8-Modulator
   dxm_lq.exe          LQ8: Decoder und Sendesignal (braucht keine weiteren Dateien)
   dxm_js8.exe         JS8: Decoder und Sendesignal (braucht libfftw3f-3.dll)
+  dxm_jtty.exe        JTTY: Decoder und Tonfolge (braucht libfftw3f-3.dll)
+  dxm_sfox.exe        SuperFox-Empfänger für den Hound-Betrieb (braucht libfftw3f-3.dll)
+  dxm_olivia.exe      Olivia und Contestia: Sendesignal und Empfang (braucht keine weiteren Dateien)
+  dxm_mt63.exe        MT63: Sendesignal und Empfang (braucht keine weiteren Dateien)
+  dxm_fldigi.exe      MFSK, THOR und DominoEX: Sendesignal und Empfang (braucht keine weiteren Dateien)
   js8_woerter.dat     Wörterbuch für JS8-Text
   libfftw3f-3.dll     FFTW (schnelle Fourier-Transformation), muss neben den exe-Dateien liegen
   Lizenz-lq_lib.txt   Lizenz der LQ8-Bibliothek (MIT)
@@ -101,10 +169,19 @@ Bauen
   JS8:  1. git clone https://github.com/js8call/js8call
         2. python bauen/bauen_js8.py <js8call>/lib x86_64-w64-mingw32-gfortran build/win
                  "-L<Ordner mit libfftw3f-3.dll.a> -lfftw3f-3 -static"
+  Olivia/Contestia:  1. git clone https://github.com/w1hkj/fldigi.git
+        2. python bauen/bauen_olivia.py <fldigi>/src x86_64-w64-mingw32-g++-posix build/win "-static -s"
+  MT63:  python bauen/bauen_mt63.py <fldigi>/src x86_64-w64-mingw32-g++-posix build/win "-static -s"
+  MFSK/THOR/DominoEX:  python bauen/bauen_fldigi.py <fldigi>/src x86_64-w64-mingw32-g++-posix build/win "-static -s"
   Unter Linux mit g++ bzw. gfortran statt der MinGW-Übersetzer (für Tests ohne Windows).
 
 Lizenz
   WSJT-X, JS8Call und FFTW stehen unter der GNU General Public License (GPL v3 bzw. v2+).
-  dxm_ft8, dxm_tx und dxm_js8 sind davon abgeleitet und stehen ebenfalls unter der GPL v3.
+  dxm_ft8, dxm_tx, dxm_js8, dxm_jtty und dxm_sfox sind davon abgeleitet und stehen ebenfalls unter der GPL v3.
+  fldigi steht unter der GPL v3 (oder später); die Olivia-Bibliothek darin stammt von Pawel Jalocha.
+  dxm_olivia enthält diese Bibliothek und steht ebenfalls unter der GPL v3.
+  dxm_mt63 enthält den MT63-Kern aus fldigi (Pawel Jalocha, Änderungen von Dave Freese, W1HKJ), dxm_fldigi die
+  Betriebsarten MFSK, THOR und DominoEX aus fldigi (Dave Freese, W1HKJ, und andere; Namen in den Quelldateien).
+  Beide stehen ebenfalls unter der GPL v3; das Gerüst in Quelltext/geruest gehört zu DX Expedition (GPL v3).
   lq_lib steht unter der MIT-Lizenz (Copyright (c) 2026 Luis Quesada, HB9IPH; Text in Lizenz-lq_lib.txt).
   dxm_lq.cpp und lq_ergaenzung.py gehören zu DX Expedition (GPL v3).

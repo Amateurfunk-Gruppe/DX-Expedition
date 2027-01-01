@@ -3,6 +3,226 @@ DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.3.195  (01.01.2027 14:27)
+  - Neue Betriebsart APRS (Packet Radio, AX.25), Empfang und Senden. Zu finden im Menü Modus und in der
+    Auswahlliste im Schreibfenster. Daneben die Geschwindigkeit: 1200 Baud für UKW in FM (Töne 1200 und
+    2200 Hz) oder 300 Baud für Kurzwelle in SSB (zwei Töne im Abstand von 200 Hz um die Rx-Frequenz, üblich
+    1700 Hz – beim Wechsel nach APRS stellt das Programm sie darauf).
+  - Jedes gelesene Paket erscheint als Zeile: wer, über welchen Umsetzer, was. Standorte stehen mit Locator,
+    Entfernung und Himmelsrichtung vom eigenen Locator da; dazu Fahrt, Höhe, Wetterwerte, Status, Nachrichten
+    und Objekte. Gelesen werden die Schreibweise mit Ziffern, die gepackte und die Kurzform der Handfunkgeräte
+    (Mic-E). Was das Programm nicht kennt, bleibt, wie es gesendet wurde.
+  - Ein Paket kommt fehlerfrei an oder gar nicht – die Prüfsumme entscheidet, die Rauschsperre hat hier keine
+    Wirkung. Fünf Vergleicher lesen nebeneinander, jeder mit anderem Gewicht des hohen Tons: FM-Geräte liefern
+    die beiden Töne ungleich laut. Ein einzelner falsch erkannter Ton wird über die Prüfsumme gefunden und
+    berichtigt, wenn das Paket danach wie ein echtes aussieht; die Zeile trägt dann „ein Fehler berichtigt“.
+  - Senden aus der Eingabezeile: „!“ am Anfang schickt den eigenen Standort (Mitte des Locatorfelds, der Rest
+    ist der Kommentar); steht ein Rufzeichen in „DX Call“, geht eine Nachricht dorthin; sonst ein Status an
+    alle. Auf UKW mit dem üblichen Weg WIDE1-1,WIDE2-1, auf Kurzwelle ohne. Gesendet wird nur auf Tastendruck:
+    keine Baken von selbst, keine selbsttätigen Bestätigungen, kein Umsetzer, kein Internet-Anschluss.
+  - Arbeitsfrequenzen: 144,800 MHz und 432,500 MHz (APRS im Bandplan der IARU Region 1). Das Funkgerät muss man
+    selbst auf FM stellen. Für Kurzwelle ist keine Frequenz eingetragen. Logbuch: APRS als PKT.
+  - Schaltet man eine Schreib-Betriebsart auf einem Band ein, für das keine Arbeitsfrequenz eingetragen ist
+    (APRS auf Kurzwelle), bleibt die Frequenz wie bisher stehen – neu mit einem Hinweis in der Statuszeile,
+    damit man nicht unbemerkt auf der Frequenz der vorigen Betriebsart sendet.
+  - Gegenprobe mit Dire Wolf, dem verbreiteten Programm für Packet Radio: Es liest unsere Pakete Zeichen für
+    Zeichen, wir seine ebenso. Seine Prüfdatei mit 100 immer stärker verrauschten Paketen: bei 1200 Baud lesen
+    wir 74, Dire Wolf 70 (mit seiner Fehlerberichtigung 80); bei 300 Baud wir 74, Dire Wolf 73 (76). Kein Paket
+    falsch gelesen. Die Standorte aus acht Paketen aller drei Schreibweisen stimmen mit Dire Wolf überein.
+  - Gemessen mit nachgestellten Paketen (Rauschen in 2500 Hz): 1200 Baud bei +9 dB 20 von 20, bei +6 dB 1 von
+    20; 300 Baud bei +6 dB 20 von 20, bei +3 dB 19 von 20. Hoher Ton 9 dB lauter oder leiser als der tiefe: je
+    5 von 5. Takt der Gegenstation 1,5 % daneben: 5 von 5. 20 Minuten Rauschen: kein Paket. 3000 Zufallsfolgen:
+    keine wird zu einem Paket „berichtigt“.
+  - Bekannte Grenzen: Die Zeilen im Fenster sind deutsch, auch bei englischer Oberfläche. Von Wetterpaketen
+    werden Wind, Temperatur, Feuchte und Luftdruck gelesen, von Messwert-Paketen nichts.
+  - Stand der Prüfung: Pakete gebaut und zerlegt, gesendet und gelesen – leise, übersteuert, verrauscht, ohne
+    Pause hintereinander, in kleinen und großen Tonstücken; im Programm eingeschaltet, Pakete eingespielt und im
+    Schreibfenster gelesen, Spielart gewechselt, Senden aus der Eingabe geprüft; die Prüfungen der übrigen
+    Schreib-Betriebsarten erneut durchlaufen. Nicht geprüft: echter Windows-PC, ein Funkgerät, auf dem Band
+    (dafür braucht es ein FM-Funkgerät für 2 m oder 70 cm am PC).
+
+v1.3.194  (01.01.2027 13:15)
+  - Vier neue Betriebsarten zum Schreiben von Hand, Empfang und Senden: MT63, MFSK, THOR und DominoEX. Zu finden
+    im Menü Modus und in der Auswahlliste im Schreibfenster; daneben steht die Spielart. Beide Stationen müssen
+    dieselbe Spielart einstellen.
+  - MT63 (500S, 500L, 1000S, 1000L, 2000S, 2000L; ab Werk 500L): 64 Träger nebeneinander, 500 bis 2000 Hz breit,
+    klingt wie Rauschen. Übersteht Schwund und Störträger, 5, 10 oder 20 Zeichen je Sekunde. „L“ verteilt jeden
+    Buchstaben über doppelt so viel Zeit wie „S“: sicherer, der Text erscheint später (bei 500L rund 13 Sekunden
+    nach dem Senden). Ab Werk die schmale Spielart, weil sie in die 500-Hz-Abschnitte der Bandpläne passt.
+  - MFSK (8, 16, 32, 64; ab Werk 16), THOR (4, 8, 16; ab Werk 16) und DominoEX (4, 8, 16; ab Werk 16): ein Ton,
+    der zwischen eng benachbarten Tonhöhen springt; die Zahl ist die Geschwindigkeit. MFSK und THOR haben eine
+    Fehlerkorrektur, DominoEX nicht. MFSK verlangt genaues Abstimmen (wenige Hz); THOR und DominoEX verzeihen
+    50 Hz. Die Mitte des Signals liegt wie bei Olivia 1500 Hz über der Arbeitsfrequenz.
+  - Gerechnet wird mit den Originalen aus fldigi 4.1.23 – unverändert (neue Dateien decoder/dxm_mt63.exe und
+    decoder/dxm_fldigi.exe; Quelltext und Bauskripte liegen bei). Eingebaut sind die Spielarten, die fldigi mit
+    8000 Hz rechnet. Es fehlen MFSK11/22, THOR5/11/22 und DominoEX5/11/22 (11025 Hz) und die Bildübertragung.
+  - Im MT63-Kern von fldigi steckt ein Fehler: Er benutzt Speicher, bevor er ihn beschrieben hat. Je nach Zufall
+    las er dann nur Zeichensalat. Das Hilfsprogramm gibt ihm deshalb stets genullten Speicher; Sender und
+    Empfänger liefern damit bei jedem Lauf dasselbe.
+  - Rauschsperre: Diese Empfänger geben auch im Rauschen ständig Zeichen aus. Gezeigt wird, was zur Sendung
+    gehört – bei MFSK, THOR und DominoEX der Text zwischen Anfangs- und Endezeichen, bei MT63 der Text zwischen
+    den Füllzeichen davor und danach. Anlauf und Nachlauf fallen weg. Wer mitten in eine Sendung gerät, sieht
+    nach etwa vier Sekunden alles, was bis dahin gelesen wurde. Rauschsperre ganz links zeigt alles.
+  - MT63, kurze Spielarten (S): Kurze Durchgänge gingen oft ganz verloren, weil der Empfänger nicht rechtzeitig
+    einrastet („73“ kam bei 2000S in 2 von 8 Fällen an). Gesendet werden dort deshalb 16 Füllzeichen vor dem
+    Text (kein Empfänger zeigt sie an) – damit 8 von 8. Ganz sicher sind kurze Durchgänge in den langen (L).
+  - DominoEX: Die ersten Zeichen einer Sendung kommen öfter falsch an (keine Fehlerkorrektur). Gesendet werden
+    deshalb drei Leerzeichen vor dem Text.
+  - Arbeitsfrequenzen: dieselben wie für Olivia (z. B. 10 m 28,1215 MHz) – eigene Wahl; verbindliche
+    Anruffrequenzen gibt es für diese Betriebsarten nicht. Eine im Netz verbreitete Liste nennt Bereiche, die
+    auf 160, 30, 20, 17 und 15 m mitten im FT8- und FT4-Betrieb liegen; die sind nicht eingetragen.
+  - Logbuch: MT63 als MT63, MFSK als MFSK mit der Spielart als SUBMODE („MFSK16“), THOR als THOR, DominoEX als
+    DOMINO – so, wie fldigi es loggt.
+  - Gemessen mit nachgestellten Sendungen, Rauschsperre wie ab Werk, ganzer Text fehlerfrei, je 3 Läufe:
+    MT63 in allen sechs Spielarten bei -2 dB 3 von 3; MFSK16 bei -8 dB, MFSK32 bei -5 dB, THOR16 bei -8 dB,
+    THOR8 bei -10 dB, THOR4 bei -12 dB je 3 von 3. DominoEX16: ganzer Text bei +5 dB in 7 von 8 und bei -3 dB
+    in 6 von 8 Sendungen, sonst fehlt der Anfang. Rauschen allein: MFSK, THOR und DominoEX je 15 Minuten in
+    allen zehn Spielarten, MT63 5 Minuten in zwei Spielarten – kein einziges Zeichen.
+  - Bekannte Grenzen: MT63 liest halbrichtige Zeichen, wenn mehr als ein Achtel der Bandbreite daneben
+    abgestimmt ist, MFSK Zeichensalat schon bei wenigen Hz daneben (beides wie in fldigi). MFSK8 verschluckt
+    öfter die ersten ein, zwei Zeichen einer Sendung.
+  - Stand der Prüfung: alle 16 Spielarten gesendet und wieder gelesen, mit Rauschen, Frequenzversatz,
+    Schreibpausen, zwei Sendungen hintereinander, Umlauten von fldigi-Stationen, falscher Spielart und fehlendem
+    oder abgestürztem Hilfsprogramm; im Programm jede Betriebsart über das Menü eingeschaltet, Spielart
+    gewechselt, ein Signal eingespielt und im Schreibfenster gelesen (auch PSK31/63/125, RTTY, Olivia und
+    Contestia erneut); die Windows-Dateien unter Wine gegen die Linux-Fassung verglichen. Nicht geprüft:
+    echter Windows-PC, IC-7300, auf dem Band, ein laufendes fldigi als Gegenstation.
+
+v1.3.193  (01.01.2027 11:47)
+  - Zwei neue Betriebsarten: Olivia und Contestia, Empfang und Senden – Schreiben von Hand für sehr schwache und
+    gestörte Signale. Zu finden im Menü Modus und in der Auswahlliste im Schreibfenster. Daneben steht neu die
+    Spielart (Töne/Bandbreite in Hz): Olivia 4/125 bis 32/1000, Contestia 4/125 bis 32/1000; ab Werk Olivia
+    8/250 und Contestia 4/250. Beide Stationen müssen dieselbe Spielart einstellen.
+  - Gerechnet wird mit der Olivia-Bibliothek von Pawel Jalocha, so wie sie in fldigi 4.1.23 steckt – unverändert
+    und eingestellt wie dort (neue Datei decoder/dxm_olivia.exe, Quelltext und Bauskript liegen bei). Gesendet
+    werden auch die Start- und Endtöne an den Rändern des Signals, wie fldigi sie sendet.
+  - Olivia ist langsam und sicher: bei 8/250 dauert „CQ CQ de DN9REH DN9REH pse k“ rund 25 Sekunden, und der
+    Text erscheint beim Empfänger erst einige Sekunden nach dem Senden. Contestia ist gut doppelt so schnell,
+    kennt nur Großbuchstaben und reicht etwas weniger weit.
+  - Die Mitte des Signals liegt üblich 1500 Hz über der Arbeitsfrequenz; beim Wechsel nach Olivia oder Contestia
+    stellt das Programm die Rx-Frequenz darauf. Der Empfänger findet ein Signal bis zu acht Tonabstände daneben
+    von selbst („Frequenz nachziehen“ entfällt hier).
+  - Weniger Zeichensalat als üblich: Zeichen, die bei unglaubwürdiger Signalanzeige entstehen (Ausreißer im
+    Rauschen), der Anlauf vor dem Beginn und der Nachlauf nach dem Ende einer Sendung werden erkannt und
+    weggelassen. Rauschsperre ganz links zeigt alles.
+  - Arbeitsfrequenzen: die Anruffrequenzen der Olivia-Gemeinde für 8/250 (160 bis 10 m, z. B. 10 m 28,1215 MHz,
+    Mitte 28,123 MHz); für 6 m, 2 m und 70 cm dieselben wie PSK31 (eigene Wahl). Contestia nutzt dieselben.
+  - Logbuch: Olivia als MODE OLIVIA mit der Spielart als SUBMODE („OLIVIA 8/250“), Contestia als CONTESTI.
+  - Gemessen mit nachgestellten Sendungen und Rauschsperre wie ab Werk (ganzer Text fehlerfrei, je 4 Läufe):
+    Olivia 8/250 bei -11 dB 4 von 4, bei -13 dB 3 von 4; Olivia 16/500 und 32/1000 bei -11 dB 4 von 4;
+    Contestia 8/250 bei -11 dB 4 von 4; Contestia 4/250 bei -6 dB 4 von 4, bei -8 dB 3 von 4. In 8 Minuten
+    Rauschen kamen bei vier Spielarten zusammen 2 Zeichen (ohne Rauschsperre über 4000).
+  - Stand der Prüfung: alle 16 Spielarten gesendet und wieder gelesen, mit Rauschen und Frequenzversatz; im
+    Programm gesendet, gelesen und geloggt; die Windows-Datei lieferte unter Wine dieselben Zeichen wie die
+    Linux-Fassung. Nicht im Funkbetrieb und nicht gegen ein laufendes fldigi geprüft.
+
+v1.3.192  (01.01.2027 10:46)
+  - Neue Betriebsart: Hellschreiber (HELL, Feld-Hell), Empfang und Senden. Zu finden im Menü Modus und in der
+    Auswahlliste links unten im Schreibfenster. Das Verfahren von 1929: Die Schrift wird als Raster gesendet und
+    kommt als Bildstreifen an – gelesen wird mit dem Auge, nichts wird dekodiert. Deshalb bleibt sie auch im
+    Rauschen und bei Störungen oft noch lesbar.
+  - Empfang: Der Streifen steht an der Stelle des Textfensters. Jede Zeile wird zweimal übereinander geschrieben,
+    eine davon ist immer vollständig – auch wenn der Takt der Gegenstation abweicht. Ist eine Zeile voll, beginnt
+    darunter die nächste; das Mausrad blättert zurück. Rauschsperre, Signalanzeige und „Frequenz nachziehen“
+    arbeiten wie bei PSK31. Öffnet die Rauschsperre, wird der Anfang der Sendung nachgetragen.
+  - Senden: Text eingeben, Enter – wie in den anderen Schreib-Betriebsarten. Gesendet werden Großbuchstaben,
+    Ziffern und Satzzeichen (58 Zeichen, Umlaute als AE/OE/UE/SS), rund 2,5 Zeichen je Sekunde. Die eigene
+    Sendung steht in Rot im Streifen. Das Signal ist schmal (99 % der Leistung in 360 Hz) und nur ein Viertel
+    der Zeit getastet – das schont die Endstufe.
+  - Arbeitsfrequenzen (Region 1) als Vorschlag, in den Digimode-Bereichen des IARU-Bandplans neben PSK31: z. B.
+    10 m 28,072 MHz, 2 m 144,138 MHz, 70 cm 432,088 MHz. Der Feld Hell Club nennt für 20, 15 und 10 m 14,063,
+    21,063 und 28,063 MHz – in Region 1 liegt das im CW-Bereich. Ändern: Einstellungen → Frequenzen.
+  - Logbuch: MODE HELL, Rapport 599. Das Rufzeichen der Gegenstation trägt man von Hand in „DX Call“ ein.
+  - Behoben: Wer von FT8 direkt nach PSK63 oder PSK125 wechselte, blieb auf der FT8-Frequenz, und die Bandknöpfe
+    führten dort ebenfalls auf die FT8-Frequenz (Fehler aus 1.3.190). Jetzt gelten die PSK-Frequenzen. Wer eine
+    eigene Frequenzliste hat, bekommt die Frequenzen neuer Betriebsarten (PSK63, PSK125, HELL) einmal
+    nachgetragen; selbst Gelöschtes kommt nicht wieder.
+  - Gemessen mit nachgestellten Sendungen: bei 0 dB (bezogen auf 2500 Hz) ist die Schrift sauber, bei -6 dB noch
+    gut zu erkennen, bei -9 dB nur mit Mühe. Die Rauschsperre öffnet ab Werk (Stellung 30) bis etwa -6 dB; für
+    schwächere Signale den Regler nach links schieben. Bis ±40 Hz neben der Rx-Frequenz wird nachgezogen.
+  - Stand der Prüfung: Sender gegen Empfänger mit Rauschen, Frequenzversatz und abweichendem Takt; Gegenprobe
+    mit Schrift und Sendeablauf aus dem Quelltext von fldigi (unser Empfänger zeigt diese Sendung richtig); im
+    Programm gesendet, wieder gelesen und geloggt. Nicht im Funkbetrieb und nicht gegen ein laufendes fldigi
+    geprüft.
+
+v1.3.191  (01.01.2027 10:21)
+  - Neu: SuperFox-Empfang im Hound-Betrieb. Viele DX-Expeditionen senden im SuperFox-Verfahren – ein breites
+    Signal ab 750 Hz, das bis zu neun Anrufern zugleich antwortet. Mit Knopf H liest das Programm diese Sendungen
+    jetzt mit: in der 1. Periode (00 und 30 s), neben dem FT8-Decoder. Jede Antwort der Fox steht als eigene
+    Zeile auf 750 Hz in der Bandaktivität, Antworten an das eigene Rufzeichen auch im Fenster Rx-Frequenz.
+  - QSO mit einer SuperFox: Fox übernehmen, Tx aktivieren – gerufen wird wie bisher in der 2. Periode über
+    1000 Hz. Kommt der Rapport der Fox, folgt R-xx auf der eigenen Frequenz (bei einer herkömmlichen Fox weiter
+    dort, wo sie gerufen hat). Nach RR73: Logbuch, Tx aus.
+  - Prüfung der Fox: Jede SuperFox-Sendung trägt eine Prüfzahl. Wie WSJT-X fragt das Programm bei www.9dx.cc
+    nach, ob sie zu Station und Zeit gehört, und meldet „bestätigt“ (grün) oder „NICHT bestätigt“ (rot) im
+    Fenster Rx-Frequenz. Übertragen werden Rufzeichen der Fox, Zeit und Prüfzahl. Auch die Prüfzahl einer
+    herkömmlichen Fox („K8R.920749“) wird so geprüft. Ohne Internet: keine Anzeige, gelesen wird trotzdem.
+  - Zwei Schalter im Menü Dekodieren: „SuperFox lesen (im Hound-Betrieb)“ und „SuperFox: Fox-Station online
+    prüfen“, beide ab Werk an. Ohne Knopf H läuft der SuperFox-Empfänger nicht.
+  - Neue Datei decoder/dxm_sfox.exe: der SuperFox-Empfänger aus dem Quelltext von WSJT-X (v3.2.0-rc1,
+    unverändert); Quelltext und Bauskript liegen bei. SuperFox senden kann das Programm nicht – das tut nur
+    die Fox.
+  - Gemessen mit dem Simulator von WSJT-X: ohne Schwund bis -16 dB 10 von 10 Sendungen gelesen, bei -17 dB 2 von
+    10, darunter keine; mit Schwund bei -15 dB 8 von 10. Aus Rauschen und aus einem vollen FT8-Band wurde
+    nichts erfunden.
+  - Stand der Prüfung: mit nachgestellten Sendungen durch das Programm bis zum Logbucheintrag; die Windows-Datei
+    lieferte unter Wine dasselbe wie die Linux-Fassung. Nicht an einer echten SuperFox auf dem Band und nicht
+    auf einem Windows-PC geprüft; die Antwort von www.9dx.cc wurde nachgestellt, nicht echt abgefragt.
+
+v1.3.190  (01.01.2027 09:23)
+  - Zwei neue Betriebsarten: PSK63 und PSK125, Empfang und Senden. Sie arbeiten wie PSK31, nur doppelt und viermal
+    so schnell – entsprechend breiter (etwa 125 und 250 Hz) und mit 3 bzw. 6 dB weniger Reichweite. Zu finden im
+    Menü Modus und in der neuen Auswahlliste links unten im Schreibfenster; der Knopf PSK31 leuchtet mit.
+    Arbeitsfrequenzen wie PSK31, im Logbuch als PSK mit SUBMODE PSK63 bzw. PSK125.
+  - Schreibfenster: neue Auswahlliste für die Schreib-Betriebsart (JTTY, PSK31, PSK63, PSK125, RTTY) – wechseln,
+    ohne das Fenster zu verlassen.
+  - PSK31: Nach dem Ende einer kräftigen Sendung schrieb die noch offene Rauschsperre einige Zeichen aus dem
+    Rauschen hinterher. Jetzt erkennt der Empfänger das Ende am Einbruch der Leistung. Gemessen an 16
+    Testsendungen: vorher zusammen 32 solche Zeichen, jetzt 4; der Text selbst ist unverändert.
+  - Stand der Prüfung: Sender gegen Empfänger mit Rauschen und Frequenzversatz, dazu eine unabhängige Gegenprobe
+    nach der Beschreibung des Verfahrens; im Programm gesendet, wieder gelesen und geloggt. Nicht im Funkbetrieb
+    und nicht gegen ein anderes Programm (fldigi) geprüft.
+
+v1.3.189  (01.01.2027 08:56)
+  - Neu: „Beide FT8-Decoder zugleich (findet am meisten)“ im Menü Dekodieren, unter dem Mehrkern-Decoder. Der
+    eigene Decoder (wie WSJT-X) und der Mehrkern-Decoder aus WS/WSJT-X dekodieren jede Periode gleichzeitig, jede
+    Nachricht erscheint einmal – von dem Decoder, der sie zuerst hat. Ab Werk aus. Braucht mehr Rechenleistung und
+    eine installierte WS- oder WSJT-X-Version ab 3.0; fehlt sie oder läuft sie nicht, dekodiert der eigene allein.
+  - Warum beide: Die zwei arbeiten verschieden. Gemessen an 60 Testaufnahmen mit vollem Band (1320 Sendungen):
+    eigener Decoder (Tief) 1168, Mehrkern-Decoder 1087 bis 1101 je nach Einstellung, beide zusammen 1183. Bei
+    einzelnen sehr schwachen CQ-Rufern ist es umgekehrt: bei -22 dB fand der eigene 8 von 20, der Mehrkern-Decoder
+    12 bis 15 von 20 je nach Einstellung, beide zusammen mindestens so viele wie der Mehrkern-Decoder.
+  - Der Mehrkern-Decoder allein („Use multithreaded FT8 decoder“) findet auf vollem Band also weniger als der
+    eigene. Wer die meisten Stationen will: „Beide“ einschalten und Dekodieren auf „Tief“ stellen.
+  - Versucht und verworfen: ein vierter Durchgang und eine niedrigere Suchschwelle im eigenen Decoder – an den
+    Testaufnahmen kein Gewinn, aber deutlich mehr Rechenzeit.
+  - Stand der Prüfung: in der Testumgebung mit dem Mehrkern-Decoder aus dem WSJT-X-Quelltext (Linux) und
+    nachgestellten Aufnahmen; nicht mit der jt9.exe einer WS-Installation unter Windows und nicht am Funkgerät.
+
+v1.3.188  (30.12.2026 20:38)
+  - Neu: AutoCall (Menü Werkzeuge → „AutoCall: CQ-Rufer von selbst anrufen“). Eingeschaltet ruft das Programm ohne
+    Bedienung Stationen an, die CQ rufen – eine nach der anderen. Übernommen wird wie mit Doppelklick, den Rest
+    des QSOs erledigt Auto-Seq, geloggt wird ohne Rückfrage. AutoCall arbeitet, solange Tx aus ist: Läuft ein QSO,
+    ein eigenes CQ oder die Warteliste, wartet es. In der Statusleiste steht, wen es ruft und wie viele QSOs es
+    hat.
+  - Nicht angerufen wird: wer auf diesem Band schon im Logbuch steht, wer in dieser Sitzung schon gearbeitet
+    wurde, wer vor Kurzem nicht geantwortet hat, „CQ DX“ aus dem eigenen Kontinent (Sperre wie bisher
+    abschaltbar), gerichtete CQ, die einem nicht gelten („CQ NA“, „CQ JA“), und unsichere Dekodierungen.
+  - Einstellen unter Werkzeuge → „AutoCall einstellen …“: Filter (alle CQ-Rufer, nur neue Länder auf diesem Band,
+    nur andere Kontinente), Auswahl bei mehreren (stärkster, weitester, schwächster, erster), Mindest-Signal,
+    Anrufe je Station (1 bis 5), Pause nach erfolglosem Anruf (5 bis 60 Minuten), Laufzeit (Vorgabe: ohne Ende).
+  - Contest: Schalter „auch Stationen anrufen, die schon im Logbuch stehen“ mit Contest-Beginn (UTC). Wer vor dem
+    Beginn im Logbuch steht, wird wieder angerufen; wer seit dem Beginn gearbeitet wurde, nicht mehr – auch nach
+    einem Neustart. Ein QSO vom selben Tag vor dem Contest-Beginn verhindert das Loggen des Contest-QSOs nicht
+    mehr.
+  - Aus geht AutoCall durch den Menüpunkt, einen Klick auf das Feld in der Statusleiste, „Tx anhalten“, das
+    Ausschalten von „Tx aktivieren“, den SWR-Wächter und den Tx-Wächter. Der Tx-Wächter zählt bei jedem neuen
+    Anruf von vorn. Nach dem Programmstart ist AutoCall immer aus. In JS8, WSPR und den Schreib-Betriebsarten gibt
+    es AutoCall nicht.
+  - Hinweis: Für den Betrieb ohne Bediener an der Station gelten die Vorschriften des eigenen Landes.
+  - Stand der Prüfung: in der Testumgebung (Ablauf, Auswahlregeln, Contest, Sendebeginn im echten Takt mit
+    nachgestellten Dekodierungen); nicht im Funkbetrieb und nicht auf einem echten Windows-Rechner.
+
 v1.3.187  (30.12.2026 12:17)
   - FT8-Empfang: Jede Dekodierung geht sofort weiter, sobald der Decoder sie gefunden hat. Bisher wartete das
     Programm, bis der Decoder ganz fertig war – das dauert bei vollem Band oder langsamem Rechner Sekunden,

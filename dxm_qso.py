@@ -22,12 +22,24 @@ import dxm_kontest
 from widgets.displaytext import ZEIT
 
 PERIODE = 15.0
-def adif_mode(m):
+def adif_mode(m, art=""):
     """ADIF 3.1: FT4, Q65, FST4, FST4W und JS8 sind Untermodi von MFSK (so loggt auch WSJT-X). LQ8 steht noch nicht
-    in der ADIF-Liste; lq8.org gibt dafür ebenfalls MFSK mit Submode LQ8 vor."""
+    in der ADIF-Liste; lq8.org gibt dafür ebenfalls MFSK mit Submode LQ8 vor. Olivia: MODE OLIVIA mit der Spielart
+    als SUBMODE („OLIVIA 8/250“), soweit ADIF sie kennt; Contestia heißt in ADIF CONTESTI. MFSK: die Spielart als
+    SUBMODE („MFSK16“); MT63, THOR und DominoEX (ADIF: DOMINO) ohne SUBMODE – alles so, wie fldigi es loggt."""
+    if m == "MFSK":
+        return "MFSK", "MFSK" + art if art in ("8", "16", "32", "64") else ""
+    if m == "DOMINOEX":
+        return "DOMINO", ""
+    if m == "APRS":                                 # Packet Radio
+        return "PKT", ""
+    if m == "OLIVIA":
+        return "OLIVIA", ("OLIVIA " + art) if art in ("4/125", "4/250", "8/250", "8/500", "16/500", "16/1000", "32/1000") else ""
+    if m == "CONTESTIA":
+        return "CONTESTI", ""
     if m in ("FT4", "FT2", "Q65", "FST4", "FST4W", "JS8", "LQ8", "JTTY"):
         return "MFSK", m
-    if m == "PSK31":
+    if m in ("PSK31", "PSK63", "PSK125"):
         return "PSK", m
     return m, ""
 
@@ -367,7 +379,7 @@ class SendeSteuerung:
         b.setCheckable(True)
         b.setToolTip("Hound-Betrieb für DX-Expeditionen im Fox/Hound-Verfahren (nur FT8).\n"
                      "Rufzeichen der Fox übernehmen, Tx-Frequenz über 1000 Hz, „Enable Tx“ – den Rest macht das Programm.\n"
-                     "SuperFox-Signale kann das Programm noch nicht dekodieren.")
+                     "SuperFox-Sendungen liest das Programm mit (Menü Dekodieren → SuperFox lesen).")
         b.setStyleSheet("QPushButton:checked {color:#000000; background-color:#ff9900; border:1px solid #000000;"
                         " border-radius:5px; padding:3px; font-weight:bold;}")
         b.setChecked(bool(self.E.m.get("Hound", False)) and getattr(self, "mode", "FT8") == "FT8")
@@ -401,6 +413,8 @@ class SendeSteuerung:
             if self._hound_ruf_f:
                 self.TxFreqSpinBox.setValue(self._hound_ruf_f)
             self._hound_ruf_f = None
+        if hasattr(self, "empfang_einstellen"):
+            self.empfang_einstellen()                       # SuperFox wird nur im Hound-Betrieb gelesen
         try:
             self.mode_label.setText("FT8 H" if an else getattr(self, "mode", "FT8"))
         except Exception:
@@ -438,15 +452,84 @@ class SendeSteuerung:
                         (d["ts"] / 1000.0, int(d["snr"]))
                     self.rapport_setzen(d["snr"])
                     self.genStdMsgs(schritt=False)
-                    if self.ntx != 3 or not self._hound_ruf_f:
-                        self._hound_ruf_f = self._hound_ruf_f or self.TxFreqSpinBox.value()
-                    self.TxFreqSpinBox.setValue(int(d["df"]))      # R-xx dort, wo die Fox gerufen hat
+                    if not d.get("sfox"):
+                        # herkömmliche Fox: R-xx dort, wo sie gerufen hat. SuperFox: auf der eigenen Frequenz bleiben –
+                        # die Fox belegt 750 bis 2262 Hz und hört die Anrufer überall.
+                        if self.ntx != 3 or not self._hound_ruf_f:
+                            self._hound_ruf_f = self._hound_ruf_f or self.TxFreqSpinBox.value()
+                        self.TxFreqSpinBox.setValue(int(d["df"]))
                     self._wd_start = time.time()
                     self._naechste(3)
                     return
                 if rest in ("RR73", "RRR", "73"):
                     self._hound_fertig(d)
                     return
+
+    # ---------- SuperFox: Prüfzahl der Fox ----------
+    SFOX_PRUEF_URL = "https://www.9dx.cc"
+
+    def sfox_pruefen(self, d):
+        """Die Prüfzahl einer SuperFox-Sendung nachfragen – wie WSJT-X (Network/FoxVerifier.cpp):
+        <Adresse>/check/<Rufzeichen>/<Datum und Zeit der Sendung>/<Prüfzahl>.text, Antwort „… VERIFIED“ oder „… INVALID“.
+        Die Anfrage läuft im Hintergrund; das Ergebnis kommt als Ereignis „sfox_ergebnis“ zurück."""
+        call, zahl = d.get("call", ""), d.get("zahl", "")
+        melder = getattr(self, "melder", None)              # Brücke zurück in den Qt-Thread
+        if not call or zahl == "000000" or melder is None or not self.E.m.get("SuperFoxPruefen", True):
+            return
+        merk = self.__dict__.setdefault("_sfox_gefragt", {})
+        if (call, zahl) in merk:
+            return
+        merk[(call, zahl)] = time.time()
+        for k in [k for k, t in merk.items() if time.time() - t > 3600]:
+            del merk[k]
+        import threading
+        import urllib.parse
+        import urllib.request
+        zeit = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(float(d.get("t0") or 0)))
+        url = "%s/check/%s/%s/%s.text" % (self.SFOX_PRUEF_URL, urllib.parse.quote(call, safe=""), zeit, zahl)
+        try:
+            from version import VERSION
+        except Exception:
+            VERSION = ""
+
+        def fragen():
+            try:
+                anfrage = urllib.request.Request(url, headers={"User-Agent": "DX Expedition " + VERSION, "Accept": "*/*"})
+                with urllib.request.urlopen(anfrage, timeout=5) as r:
+                    text = r.read(1024).decode("utf-8", "replace").strip()
+                echt = True if text.endswith(" VERIFIED") else False if text.endswith(" INVALID") else None
+                erg = {"call": call, "echt": echt, "antwort": text[:80]}
+            except Exception as ex:
+                erg = {"call": call, "echt": None, "antwort": str(ex)[:80]}
+            melder("sfox_ergebnis", erg)
+        threading.Thread(target=fragen, daemon=True).start()
+
+    def sfox_ergebnis(self, d):
+        """Antwort auf die Prüfanfrage: Balken im Fenster Rx-Frequenz und Statuszeile."""
+        import dxm_i18n
+        from PyQt5.QtGui import QColor
+        call, echt = d.get("call", ""), d.get("echt")
+        self.__dict__.setdefault("_sfox_echt", {})[call] = echt
+        try:
+            from dxmonitor import log
+            log("SuperFox: Prüfung von %s: %s (%s)" % (call, {True: "bestätigt", False: "NICHT bestätigt"}.get(echt, "ohne Ergebnis"),
+                                                     d.get("antwort", "")))
+        except Exception:
+            pass
+        if echt is None:
+            return                                          # kein Netz oder unklare Antwort: nichts behaupten
+        if echt:
+            text, farbe = "SuperFox: %s ist bestätigt." % call, "#16a34a"
+        else:
+            text, farbe = "SuperFox: %s ist NICHT bestätigt – vielleicht ein Pirat." % call, "#dc2626"
+        self.status(text, 20000)
+        try:
+            jetzt = time.gmtime(dxm_zeit.jetzt())
+            balken = "  %s %s · %s UTC" % ("✔" if echt else "✖", dxm_i18n.tr(text), time.strftime("%H:%M", jetzt))
+            self.decodedTextBrowser2.insertText(balken, QColor(farbe), QColor("#ffffff"))
+            self.decodedTextBrowser2.ensureCursorVisible()
+        except Exception:
+            pass
 
     def _hound_fertig(self, d):
         dx = self.dxCallEntry.text().strip().upper()
@@ -1094,7 +1177,7 @@ class SendeSteuerung:
             log("Auto-Seq: %s funkt mit %s (%s) – Senden sofort gestoppt" % (dx, partner, msg))
         except Exception:
             pass
-        self.tx_anhalten()
+        self.tx_anhalten(intern=True)
         self._rufe = ("", 0)
         self._balken("⏹ %s: %s %s %s" % (self.tr_("Gestoppt"), dx, self.tr_("funkt mit"), partner), "#c2410c")
         jagd = getattr(self, "jagd", None)
@@ -1272,9 +1355,14 @@ class SendeSteuerung:
             self.autoButton.setStyleSheet("QPushButton:checked {color:#000000; background-color:#ff0000; border-style:outset;"
                                           " border-width:1px; border-radius:5px; border-color:black; min-width:5em; padding:3px;}")
 
-    def tx_anhalten(self):
-        """„Tx anhalten“: sofort aufhören, Tx aus (WSJT-X on_stopTxButton_clicked)."""
+    def tx_anhalten(self, *_, intern=False):
+        """„Tx anhalten“: sofort aufhören, Tx aus (WSJT-X on_stopTxButton_clicked).
+        intern: das Programm bricht nur den laufenden Anruf ab (die gerufene Station funkt mit jemand anderem) –
+        sonst kommt der Stopp vom Bediener, vom SWR-Wächter oder von einem Logbuchprogramm, und AutoCall geht mit aus."""
         self._benutzer()
+        auto = getattr(getattr(self, "jagd", None), "auto", None)
+        if auto is not None and not intern:
+            auto.tx_angehalten()
         if getattr(self, "_js8_schlange", None):
             self.js8_abbrechen()                # mehrteilige JS8-Nachricht: der Rest geht nicht mehr hinaus
         if getattr(self, "frei", None) is not None and not getattr(self, "_frei_sendet", None):
@@ -1435,6 +1523,13 @@ class SendeSteuerung:
         # Keine Antwort: nach so vielen Anrufen (Tx1) bzw. Rapporten (Tx2/Tx3) aufhören statt endlos weiter.
         # Entschieden wird erst, wenn die Dekodierung der vorigen Periode da ist – seine Antwort kommt oft 1–3 s spät.
         grenze = int(self.E.m.get("RapportVersuche", 3) or 0)
+        auto = getattr(jagd, "auto", None) if jagd is not None else None
+        auto_qso = bool(auto is not None and auto.ruft(self.dxCallEntry.text()))
+        auto_ruft = auto_qso and self.ntx == 1
+        if auto_ruft:
+            grenze = auto.rufe_max()            # AutoCall: eigene Zahl der Anrufe je Station (auch wenn „QSO aufgeben“ aus ist)
+        elif auto_qso and not grenze:
+            grenze = 3                          # AutoCall arbeitet ohne Bediener: auch ein hängendes QSO muss enden
         if grenze and self.ntx in (1, 2, 3):
             dx = self.dxCallEntry.text().strip().upper()
             q = self.qso or {}
@@ -1455,13 +1550,20 @@ class SendeSteuerung:
                 # Wartet jemand auf der Warteliste, ist er jetzt an der Reihe – statt Tx aus (_wartenden_uebernehmen)
                 if self.ntx == 1:
                     self._rufe = ("", 0)
+                    if auto_ruft:
+                        auto.keine_antwort(dx)  # Pause für diese Station – AutoCall nimmt die nächste, sobald Tx aus ist
                     weiter = self._wartenden_uebernehmen()
                     if not weiter:
                         if log:
-                            log("Auto-Seq: %s hat auf %d Anrufe nicht geantwortet – Tx aus" % (dx, mal))
+                            log("Auto-Seq: %s hat auf %d Anrufe nicht geantwortet – %s"
+                                % (dx, mal, "AutoCall sucht weiter" if auto_ruft else "Tx aus"))
                         self.autoButton.setChecked(False)
-                        self._aufgegeben_melden(dx, "%d Rufe ohne Antwort" % mal,
-                                                "%s hat auf %d Anrufe nicht geantwortet – Tx aus." % (dx, mal))
+                        if auto_ruft:
+                            self._aufgegeben_melden(dx, "%d Rufe ohne Antwort" % mal,
+                                                    "%s hat auf %d Anrufe nicht geantwortet – AutoCall sucht weiter." % (dx, mal))
+                        else:
+                            self._aufgegeben_melden(dx, "%d Rufe ohne Antwort" % mal,
+                                                    "%s hat auf %d Anrufe nicht geantwortet – Tx aus." % (dx, mal))
                         return
                     if log:
                         log("Auto-Seq: %s hat auf %d Anrufe nicht geantwortet – weiter mit %s (Warteliste)" % (dx, mal, weiter))
@@ -2366,13 +2468,16 @@ class SendeSteuerung:
         if not call:
             self.status("Kein DX-Rufzeichen zum Loggen.")
             return
+        auto = getattr(getattr(self, "jagd", None), "auto", None)
+        if frage and auto is not None and auto.ruft(call):
+            frage = False                       # AutoCall arbeitet ohne Bediener: ein Fenster würde niemand bestätigen
         jetzt = datetime.now(timezone.utc)
         on = q.get("on") or jetzt
         dial = q.get("dial") or self.dial
         tx = q.get("tx") or self.TxFreqSpinBox.value()
         f_mhz = (dial if self.cfg_bool("LogDialFrequency") else dial + tx) / 1e6
         from dxmonitor import band_of
-        rec = {"CALL": call, "GRIDSQUARE": q.get("grid") or self.dxGridEntry.text().strip().upper(), "MODE": adif_mode(getattr(self, "mode", "FT8"))[0], "SUBMODE": adif_mode(getattr(self, "mode", "FT8"))[1],
+        rec = {"CALL": call, "GRIDSQUARE": q.get("grid") or self.dxGridEntry.text().strip().upper(), "MODE": adif_mode(getattr(self, "mode", "FT8"), self.spielart())[0], "SUBMODE": adif_mode(getattr(self, "mode", "FT8"), self.spielart())[1],
                "RST_SENT": q.get("rst_sent") or self.report(), "RST_RCVD": q.get("rst_rcvd", ""),
                "QSO_DATE": on.strftime("%Y%m%d"), "TIME_ON": on.strftime("%H%M%S"),
                "QSO_DATE_OFF": jetzt.strftime("%Y%m%d"), "TIME_OFF": jetzt.strftime("%H%M%S"),
@@ -2458,7 +2563,7 @@ class SendeSteuerung:
             if block[0][0] - e[0] > 900:
                 break
             block.insert(0, e)
-        rec = {"CALL": call, "MODE": adif_mode(getattr(self, "mode", "FT8"))[0], "SUBMODE": adif_mode(getattr(self, "mode", "FT8"))[1], "RST_SENT": "", "RST_RCVD": "", "GRIDSQUARE": ""}
+        rec = {"CALL": call, "MODE": adif_mode(getattr(self, "mode", "FT8"), self.spielart())[0], "SUBMODE": adif_mode(getattr(self, "mode", "FT8"), self.spielart())[1], "RST_SENT": "", "RST_RCVD": "", "GRIDSQUARE": ""}
         tx_f = None
         for t, wer, wort, dial, f in block:
             if wer == "rx":
@@ -2523,7 +2628,7 @@ class SendeSteuerung:
         if rec is None:
             from dxmonitor import band_of
             jetzt = time.gmtime()
-            rec = {"CALL": (call or "").upper(), "GRIDSQUARE": "", "MODE": adif_mode(getattr(self, "mode", "FT8"))[0], "SUBMODE": adif_mode(getattr(self, "mode", "FT8"))[1], "RST_SENT": "", "RST_RCVD": "",
+            rec = {"CALL": (call or "").upper(), "GRIDSQUARE": "", "MODE": adif_mode(getattr(self, "mode", "FT8"), self.spielart())[0], "SUBMODE": adif_mode(getattr(self, "mode", "FT8"), self.spielart())[1], "RST_SENT": "", "RST_RCVD": "",
                    "QSO_DATE": time.strftime("%Y%m%d", jetzt), "TIME_ON": time.strftime("%H%M%S", jetzt),
                    "TIME_OFF": time.strftime("%H%M%S", jetzt), "BAND": "11m" if self.cb_bereich else band_of(int(self.dial)).lower(),
                    "FREQ": "%.6f" % ((self.dial + self.TxFreqSpinBox.value()) / 1e6),
@@ -2560,7 +2665,13 @@ class SendeSteuerung:
         if not lb.geladen:
             lb.laden()
         call, datum, band = rec.get("CALL", "").upper(), rec.get("QSO_DATE", ""), rec.get("BAND", "").lower()
+        # AutoCall im Contest (Werkzeuge → AutoCall einstellen): Ein QSO von heute, das VOR dem Contest-Beginn liegt,
+        # zählt nicht – das Contest-QSO mit derselben Station gehört ins Logbuch.
+        from dxm_jagd import contest_ab
+        ab = contest_ab(self.E.m)
+        ab_text = time.strftime("%Y%m%d%H%M%S", time.gmtime(ab)) if ab else ""
         return any(q["call"] == call and q["datum"] == datum and (not band or not q["band"] or q["band"] == band)
+                   and (not ab_text or q["datum"] + (str(q.get("zeit") or "") + "000000")[:6] >= ab_text)
                    for q in lb.qsos)
 
     def _log_zeile(self, rec, doppelt=False):

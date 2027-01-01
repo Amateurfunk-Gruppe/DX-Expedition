@@ -193,6 +193,8 @@ from dxm_js8chat import Js8Steuerung
 import dxm_modi
 
 
+FOX_PRUEFZAHL = re.compile(r"^([A-Z0-9]{2,6})\.([0-9]{6})$")    # Prüfzahl einer herkömmlichen Fox, wie in WSJT-X
+
 class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, FreiSteuerung, RufzeichenSteuerung):
     fehlerHinweis = pyqtSignal()             # ein unerwarteter Fehler steht im Protokoll (auch aus einem Hintergrund-Ablauf)
 
@@ -718,6 +720,7 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, FreiSteuerung, Rufze
                           "Aus: wie die Vorgabe in WSJT-X – weniger schwache Decodes, keine Phantom-Anrufer.")
             ap.toggled.connect(self.ap_umschalten)
         self._mtd_menue()
+        self._sfox_menue()
         self._filter_menue()
         self.actionFahneSpalte = QAction("Fahnen in einer Reihe", self, checkable=True)
         self.actionFahneSpalte.setChecked(bool(self.E.m.get("FahneSpalte", True)))
@@ -850,8 +853,15 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, FreiSteuerung, Rufze
             # eigene Liste aus einer früheren Version: die Frequenzen für LQ8 und JS8 einmal nachtragen
             self.E.m["Arbeitsfrequenzen"] = dxm_frequenzen.ergaenzen(self.E.m["Arbeitsfrequenzen"], ("LQ8", "JS8"))
         self.E.m["FreqLQ8JS8"] = True
-        if self.E.m.get("Arbeitsfrequenzen") and not self.E.m.get("FreqFrei"):
-            self.E.m["Arbeitsfrequenzen"] = dxm_frequenzen.ergaenzen(self.E.m["Arbeitsfrequenzen"], dxm_modi.FREI)
+        # Betriebsarten ohne Zeittakt: jede wird einer eigenen Liste genau einmal nachgetragen – auch die, die eine
+        # spätere Version neu bringt. Wer die Frequenzen einer Betriebsart danach löscht, bekommt sie nicht wieder.
+        schon = self.E.m.get("FreqErgaenzt")
+        if not isinstance(schon, list):
+            schon = ["JTTY", "PSK31", "RTTY", "SSTV"] if self.E.m.get("FreqFrei") else []
+        neu = [m for m in dxm_modi.FREI if m not in schon]
+        if self.E.m.get("Arbeitsfrequenzen") and neu:
+            self.E.m["Arbeitsfrequenzen"] = dxm_frequenzen.ergaenzen(self.E.m["Arbeitsfrequenzen"], neu)
+        self.E.m["FreqErgaenzt"] = schon + neu
         self.E.m["FreqFrei"] = True
         dxm_frequenzen.setzen(self.E.m.get("Arbeitsfrequenzen"), self.cfg("Region", "ALL"))
         self._bandliste_fuellen()
@@ -1085,7 +1095,10 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, FreiSteuerung, Rufze
                         liste = wdg.actions()
                         i = liste.index(vor)
                         wdg.insertAction(liste[i + 1] if i + 1 < len(liste) else None, a)
-        for name, nach in (("JTTY", "WSPR"), ("PSK31", "JTTY"), ("RTTY", "PSK31"), ("SSTV", "RTTY")):
+        for name, nach in (("JTTY", "WSPR"), ("PSK31", "JTTY"), ("PSK63", "PSK31"), ("PSK125", "PSK63"), ("RTTY", "PSK125"),
+                           ("HELL", "RTTY"), ("OLIVIA", "HELL"), ("CONTESTIA", "OLIVIA"), ("MT63", "CONTESTIA"),
+                           ("MFSK", "MT63"), ("THOR", "MFSK"), ("DOMINOEX", "THOR"), ("APRS", "DOMINOEX"),
+                           ("SSTV", "APRS")):
             a = QAction(name, self)
             setattr(self, "action" + name, a)
             for wdg in getattr(self, "action" + nach).associatedWidgets():
@@ -1111,8 +1124,11 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, FreiSteuerung, Rufze
         self.lq8Button.setToolTip("Betriebsart LQ8 (15 s, QSO in vier Schritten) – lq8.org")
         self.js8Button.setToolTip("Betriebsart JS8 (freier Text wie in JS8Call)")
         self.jttyButton.setToolTip("JTTY: schreiben wie in RTTY, aber für schwache Signale (neu in WSJT-X 3.2)")
-        self.psk31Button.setToolTip("PSK31: schreiben von Hand, sehr schmales Signal")
-        self.rttyButton.setToolTip("RTTY: Funkfernschreiben, 45 Baud, 170 Hz Shift")
+        self.psk31Button.setToolTip("PSK31: schreiben von Hand, sehr schmales Signal.\n"
+                                    "PSK63 und PSK125 (schneller): Menü Modus oder die Auswahl im Schreibfenster.")
+        self.rttyButton.setToolTip("RTTY: Funkfernschreiben, 45 Baud, 170 Hz Shift.\n"
+                                   "Hellschreiber (HELL), Olivia, Contestia, MT63, MFSK, THOR, DominoEX und APRS:\n"
+                                   "Menü Modus oder die Auswahl im Schreibfenster.")
         self.sstvButton.setToolTip("SSTV: Bilder empfangen und senden")
         if getattr(self, "actionEcho", None) is not None:
             self.actionEcho.setEnabled(False)
@@ -1291,7 +1307,7 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, FreiSteuerung, Rufze
         for m, n in self.MODUS_KNOPF.items():
             b = getattr(self, n, None)
             if b is not None:
-                b.setStyleSheet(an if m == mode else "")
+                b.setStyleSheet(an if m in (mode, dxm_modi.FAMILIE.get(mode)) else "")
         a = getattr(self, "action" + mode, None)
         if a is not None:
             a.setChecked(True)
@@ -1305,13 +1321,20 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, FreiSteuerung, Rufze
                 self.status("%s: Decoder nicht gefunden – bitte WS oder WSJT-X installieren (jt9.exe)." % mode, 15000)
         # Standardfrequenz der Betriebsart auf dem aktuellen Band (wie WSJT-X beim Moduswechsel)
         if not start and mode != alt:
+            ohne_frequenz = False
             if not halten:
                 f = dxm_modi.frequenz(mode, band_of(self.dial))
                 if f and f != self.dial:
                     self.setze_dial(f)
+                ohne_frequenz = not f
                 self.last_period = None                     # die Listen bleiben stehen; nur ein anderes Band leert sie
             self.genStdMsgs(schritt=False)
-            self.status("Betriebsart %s" % mode if mode in dxm_modi.FREI else "Betriebsart %s · T/R %g s" % (mode, tr), 5000)
+            if ohne_frequenz and mode in dxm_modi.FREI:
+                # z. B. APRS auf Kurzwelle: nichts eingetragen – sonst stünde man unbemerkt auf der Frequenz von vorher
+                self.status("Betriebsart %s · auf %s ist keine Arbeitsfrequenz eingetragen – die Frequenz bleibt stehen."
+                            % (mode, band_of(self.dial)), 15000)
+            else:
+                self.status("Betriebsart %s" % mode if mode in dxm_modi.FREI else "Betriebsart %s · T/R %g s" % (mode, tr), 5000)
             if halten and mode != "JS8":
                 self.segment_hinweis()
         if hasattr(self, "kontest_anzeige"):
@@ -1678,7 +1701,9 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, FreiSteuerung, Rufze
                              "dx_call": self.dxCallEntry.text().strip().upper(),
                              "dx_grid": self.dxGridEntry.text().strip().upper(),
                              "ap": 1 if self.E.m.get("FT8AP", True) else 0, "fortschritt": self.qso_fortschritt(),
-                             "mtd": 1 if self.E.m.get("MTD", False) else 0, "mtd_param": self.mtd_parameter()})
+                             "mtd": 2 if self.E.m.get("FT8Beide", False) else (1 if self.E.m.get("MTD", False) else 0),
+                             "mtd_param": self.mtd_parameter(),
+                             "sfox": 1 if (self.hound_an() and self.E.m.get("SuperFox", True)) else 0})
         self.psk_einstellen()
 
     def qso_fortschritt(self):
@@ -1748,6 +1773,22 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, FreiSteuerung, Rufze
                          "mehrere Prozessorkerne und dekodiert in bis zu drei Durchgängen. Braucht eine installierte\n"
                          "WS- oder WSJT-X-Version ab 3.0. Fehlt sie, dekodiert der eigene Decoder wie bisher.")
         haupt.toggled.connect(self.mtd_umschalten)
+        # Beide Decoder zugleich: steht direkt darunter und geht vor
+        beide = QAction("Beide FT8-Decoder zugleich (findet am meisten)", self, checkable=True)
+        beide.setObjectName("actionBeideDecoder")
+        beide.setChecked(bool(self.E.m.get("FT8Beide", False)))
+        beide.setToolTip("Der eigene Decoder und der Mehrkern-Decoder aus WS/WSJT-X dekodieren jede Periode gleichzeitig;\n"
+                         "jede Nachricht erscheint einmal. Der eigene findet auf vollem Band mehr, der Mehrkern-Decoder\n"
+                         "einzelne sehr schwache CQ-Rufer – zusammen finden sie am meisten. Braucht mehr Rechenleistung\n"
+                         "und eine installierte WS- oder WSJT-X-Version ab 3.0; fehlt sie, dekodiert der eigene allein.")
+        beide.toggled.connect(self.beide_umschalten)
+        self.actionBeideDecoder = beide
+        for m in self.findChildren(QMenu):
+            akt = m.actions()
+            if haupt in akt:
+                i = akt.index(haupt)
+                m.insertAction(akt[i + 1] if i + 1 < len(akt) else None, beide)
+                break
         p = self.mtd_parameter()
         for k, (namen, werte) in self.MTD_GRUPPEN.items():
             grp = QActionGroup(self)
@@ -1788,13 +1829,63 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, FreiSteuerung, Rufze
             start.menuAction().setVisible(False)
         menue = getattr(self, "menuParameters", None)
         if menue is not None:
-            menue.setEnabled(haupt.isChecked())
-            haupt.toggled.connect(menue.setEnabled)
+            an = lambda *_: menue.setEnabled(haupt.isChecked() or beide.isChecked())
+            an()
+            haupt.toggled.connect(an)
+            beide.toggled.connect(an)
+
+    def _sfox_menue(self):
+        """Dekodieren → SuperFox: im Hound-Betrieb mitlesen (Vorgabe an) und die Fox online prüfen (Vorgabe an)."""
+        haupt = getattr(self, "actionUse_multithreaded_FT8_decoder", None)
+        menue = None
+        if haupt is not None:
+            for m in self.findChildren(QMenu):
+                if haupt in m.actions():
+                    menue = m
+                    break
+        if menue is None:
+            return
+        menue.addSeparator()
+        a = QAction("SuperFox lesen (im Hound-Betrieb)", self, checkable=True)
+        a.setObjectName("actionSuperFox")
+        a.setChecked(bool(self.E.m.get("SuperFox", True)))
+        a.setToolTip("Viele DX-Expeditionen senden im SuperFox-Verfahren: ein breites Signal ab 750 Hz, das bis zu neun\n"
+                     "Anrufern zugleich antwortet. Im Hound-Betrieb (Knopf H) liest das Programm solche Sendungen mit –\n"
+                     "in der 1. Periode, wenn die Fox sendet. Gerufen wird wie gewohnt in FT8.")
+        a.toggled.connect(lambda an: self._sfox_schalter("SuperFox", an))
+        menue.addAction(a)
+        self.actionSuperFox = a
+        b = QAction("SuperFox: Fox-Station online prüfen", self, checkable=True)
+        b.setObjectName("actionSuperFoxPruefen")
+        b.setChecked(bool(self.E.m.get("SuperFoxPruefen", True)))
+        b.setToolTip("Jede SuperFox-Sendung trägt eine Prüfzahl. Wie WSJT-X fragt das Programm bei www.9dx.cc nach, ob sie zu\n"
+                     "dieser Station und Zeit gehört – so fällt ein Pirat auf. Übertragen werden Rufzeichen der Fox, Zeit und\n"
+                     "Prüfzahl. Ohne Internet oder abgeschaltet: keine Prüfung, gelesen wird trotzdem.")
+        b.toggled.connect(lambda an: self._sfox_schalter("SuperFoxPruefen", an))
+        menue.addAction(b)
+        self.actionSuperFoxPruefen = b
+
+    def _sfox_schalter(self, name, an):
+        self.E.m[name] = bool(an)
+        self.E.speichern()
+        self.empfang_einstellen()
+        if name == "SuperFox":
+            self.status("SuperFox lesen: %s." % ("an" if an else "aus"))
 
     def _mtd_setzen(self, k, v):
         self.E.m["MTD_" + k] = v
         self.E.speichern()
         self.empfang_einstellen()
+
+    def beide_umschalten(self, an):
+        """Dekodieren → „Beide FT8-Decoder zugleich“: eigener Decoder und Mehrkern-Decoder dekodieren jede Periode."""
+        self.E.m["FT8Beide"] = bool(an)
+        self.E.speichern()
+        self.empfang_einstellen()
+        if an and not dxm_modi.jt9_mtd():
+            self.status("Beide Decoder: kein Mehrkern-Decoder gefunden (WS oder WSJT-X ab 3.0) – es dekodiert der eigene allein.", 15000)
+        else:
+            self.status("Beide FT8-Decoder zugleich: %s." % ("an" if an else "aus"))
 
     def mtd_umschalten(self, an):
         self.E.m["MTD"] = bool(an)
@@ -1828,6 +1919,10 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, FreiSteuerung, Rufze
         try:
             if art == "eigen_decode":
                 self.decode(d)
+                if d.get("mode") == "FT8" and "." in d.get("msg", "") and self.hound_an():
+                    p = FOX_PRUEFZAHL.match(d["msg"].strip())     # herkömmliche Fox: „K8R.920749“
+                    if p:
+                        self.sfox_pruefen({"t0": d["ts"] / 1000.0, "call": p.group(1), "zahl": p.group(2)})
             elif art == "eigen_falsch" and self.kontest() and (d.get("msg", "").startswith("TU; ") or "/R" in d.get("msg", "")):
                 self.decode(d)          # Contest: „TU; …“ und /R (Rover) sind echt – der Decoder kennt den Modus nicht
             elif art == "eigen_falsch":
@@ -1843,6 +1938,10 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, FreiSteuerung, Rufze
                 self._nf_anzeige(d.get("clip", 0))
             elif art == "empfang":
                 self._empfang_status(d)
+            elif art == "sfox_pruefzahl":
+                self.sfox_pruefen(d)               # SuperFox: Prüfzahl der Fox nachfragen
+            elif art == "sfox_ergebnis":
+                self.sfox_ergebnis(d)
             elif art == "fertig":
                 self._dekodiert_t0 = d.get("t0")   # Dekodierung dieser Periode abgeschlossen
                 self._cq_aufraeumen()
@@ -2091,7 +2190,8 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, FreiSteuerung, Rufze
 
     def _log_neu(self, r):
         """QSO aus der Log-Datei (z. B. von WSJT-X geloggt): für „schon gearbeitet“ berücksichtigen."""
-        self.logbook.add(r.get("CALL", ""), r.get("GRIDSQUARE", ""), r.get("BAND", ""), r.get("SUBMODE") or r.get("MODE", ""))
+        self.logbook.add(r.get("CALL", ""), r.get("GRIDSQUARE", ""), r.get("BAND", ""), r.get("SUBMODE") or r.get("MODE", ""),
+                         wann=dxm_log.adif_zeit(r) or None)
         self._gearbeitet_neu_zeigen()
 
     def _gearbeitet_neu_zeigen(self, bandaktivitaet=False):

@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
 """Gearbeitet-Status aus dem ADIF-Log (wie WSJT-X logbook/WorkedBefore.cpp)."""
+import calendar
 import os
 import re
+import time
 
 FIELD = re.compile(r"<(\w+):(\d+)(?::\w)?>", re.I)
 
@@ -48,21 +50,41 @@ def amateurfunk(rec, mein_call=""):
     return True
 
 
+def adif_zeit(r):
+    """Beginn des QSOs als Unix-Zeit (UTC) aus QSO_DATE und TIME_ON – oder 0, wenn die Felder fehlen."""
+    d, z = str(r.get("QSO_DATE") or "").strip(), (str(r.get("TIME_ON") or "").strip() + "000000")[:6]
+    if len(d) != 8 or not d.isdigit() or not z.isdigit():
+        return 0
+    try:
+        return calendar.timegm((int(d[:4]), int(d[4:6]), int(d[6:8]), int(z[:2]), int(z[2:4]), int(z[4:6]), 0, 0, 0))
+    except (ValueError, OverflowError):
+        return 0
+
+
 class LogBook:
     def __init__(self, cty):
         self.cty = cty
         self.items = []      # (call, grid4, band, mode, dxcc, cont, cq, itu)
+        self.zeit = {}       # (call, band, mode) und (call, band, "") -> Unix-Zeit des letzten QSOs
         self.pfad = ""
 
     def laden(self, pfad):
-        self.items, self.pfad = [], pfad
+        self.items, self.zeit, self.pfad = [], {}, pfad
         if not pfad or not os.path.isfile(pfad):
             return 0
         with open(pfad, encoding="utf-8", errors="replace") as f:
             for r in adif_records(f.read()):
                 # FT4, Q65, FST4 stehen als MODE=MFSK mit SUBMODE im Log
-                self.add(r.get("CALL", ""), r.get("GRIDSQUARE", ""), r.get("BAND", ""), r.get("SUBMODE") or r.get("MODE", ""))
+                self.add(r.get("CALL", ""), r.get("GRIDSQUARE", ""), r.get("BAND", ""), r.get("SUBMODE") or r.get("MODE", ""),
+                         wann=adif_zeit(r))
         return len(self.items)
+
+    def zuletzt(self, call, band, mode=""):
+        """Unix-Zeit des letzten QSOs mit diesem Rufzeichen auf diesem Band (und in dieser Betriebsart, wenn angegeben)
+        – 0, wenn es keines gibt oder das Log keine Zeit dazu nennt. Für AutoCall im Contest (dxm_jagd)."""
+        if not call or not band:
+            return 0
+        return self.zeit.get((call.upper().strip(), band.lower(), (mode or "").upper()), 0)
 
     def gearbeitet(self, call, band, mode=""):
         """Rufzeichen auf diesem Band (und, wenn angegeben, in dieser Betriebsart) schon im Log?
@@ -78,8 +100,13 @@ class LogBook:
             self._satz, self._satz_schl = satz, schl
         return (call.upper(), band.lower(), (mode or "").upper()) in self._satz
 
-    def add(self, call, grid, band, mode):
+    def add(self, call, grid, band, mode, wann=None):
+        """wann: Unix-Zeit des QSOs (aus dem Log gelesen); ohne Angabe gilt jetzt – ein eben geführtes QSO."""
         call = call.upper().strip()
+        wann = time.time() if wann is None else float(wann or 0)
+        for schl in ((call, band.lower(), mode.upper()), (call, band.lower(), "")):
+            if wann > self.zeit.get(schl, -1):
+                self.zeit[schl] = wann
         lk = self.cty.lookup(call)
         e = lk["e"] if lk else None
         self.items.append((call, grid[:4].upper(), band.lower(), mode.upper(), self.cty.dxcc_key(e) if e else "",

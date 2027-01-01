@@ -37,7 +37,7 @@ FUNKTIONEN = [
         "FT8 mit eigenem Decoder aus dem WSJT-X-Quelltext, die übrigen mit dem Original-Decoder jt9 / wsprd der WS- bzw. WSJT-X-Installation",
         "Sendesignale aller Betriebsarten wie WSJT-X (dxm_tx), Periode und Untermodus wählbar, Standardfrequenzen je Band",
         "Funkgerät-Steuerung über CAT (Hamlib, wie WS)",
-        "Hound-Betrieb (Knopf H, FT8): Fox ruft man über 1000 Hz, R-Rapport geht auf der Fox-Frequenz zurück, Sammelnachrichten der Fox werden gelesen, RR73 = geloggt",
+        "Hound-Betrieb (Knopf H, FT8): Fox ruft man über 1000 Hz, R-Rapport geht auf der Fox-Frequenz zurück, Sammelnachrichten der Fox werden gelesen, RR73 = geloggt; SuperFox-Sendungen werden mitgelesen, die Fox-Station wird wie in WSJT-X online geprüft",
         "Funkgerät schonen: Sende-Anteil der letzten 10 Minuten unten rechts, ab Grenze automatisch CQ-Pausen; Auto-ALC im Kasten Automatik mit Ziel (− / +), regelt den Pwr-Regler nach jeder Aussendung; SWR unten in der Statusleiste (orange ab 1,5, rot ab 2,0)",
         "Auto-Seq, CQ-Antwort (Erster, größte Entfernung, stärkstes/schwächstes Signal), Watchdog",
         "Rapport „Auto“: immer das zuletzt gehörte SNR der Gegenstation – oder von Hand",

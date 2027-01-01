@@ -1,0 +1,4 @@
+#ifndef GERUEST_DIGISCOPE_H
+#define GERUEST_DIGISCOPE_H
+struct Digiscope { enum scope_mode { SCOPE, PHASE, PHASE1, PHASE2, PHASE3, RTTY, XHAIRS, DOMDATA, DOMWF, BLANK, WWV }; };
+#endif

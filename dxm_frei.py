@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
-"""Betriebsarten ohne Zeittakt: JTTY, PSK31, RTTY (schreiben von Hand) und SSTV (Bilder).
+"""Betriebsarten ohne Zeittakt: JTTY, PSK31, PSK63, PSK125, RTTY, Hellschreiber, Olivia, Contestia (schreiben von Hand)
+und SSTV (Bilder).
 
 FT8 und Verwandte arbeiten in festen Perioden; hier wird durchgehend empfangen, gesendet wird sofort auf Knopfdruck.
 - FreiEmpfang: nimmt den laufenden Ton (12000 Hz) entgegen und reicht ihn an das passende Verfahren weiter
-  (dxm_textmodem, dxm_sstv, decoder/dxm_jtty) – in einem eigenen Thread.
+  (dxm_textmodem, dxm_hell, dxm_olivia, dxm_mt63, dxm_fldigi, dxm_paket, dxm_sstv, decoder/dxm_jtty) – in einem eigenen Thread.
 - FreiSteuerung: Teil des Hauptfensters – die Fenster anstelle von Bandaktivität und Rx-Frequenz, Senden, Loggen.
 """
 import os
@@ -23,14 +24,67 @@ from PyQt5.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QGridLayout, QHB
                              QListWidgetItem, QPlainTextEdit, QProgressBar, QPushButton, QSizePolicy, QSlider, QSplitter,
                              QStackedWidget, QVBoxLayout, QWidget)
 
+import dxm_fldigi
+import dxm_hell
 import dxm_i18n
 import dxm_modi
+import dxm_mt63
+import dxm_olivia
+import dxm_paket
 import dxm_sstv
 import dxm_textmodem
 import dxm_zeit
 from dxm_js8chat import Eingabefeld
 
-TEXTARTEN = ("JTTY", "PSK31", "RTTY")
+TEXTARTEN = dxm_modi.SCHREIBEN
+
+# Betriebsarten mit Spielart: Name → (Spielarten, Vorgabe). Bis auf APRS rechnet sie ein Hilfsprogramm aus dem
+# Ordner decoder.
+SPIELARTEN = {m: (dxm_olivia.ARTEN[m], dxm_olivia.VORGABE[m]) for m in dxm_olivia.ARTEN}
+SPIELARTEN["MT63"] = (dxm_mt63.ARTEN, dxm_mt63.VORGABE)
+SPIELARTEN.update({m: (dxm_fldigi.ARTEN[m], dxm_fldigi.VORGABE[m]) for m in dxm_fldigi.ARTEN})
+SPIELARTEN["APRS"] = (dxm_paket.ARTEN, dxm_paket.VORGABE)
+ART_SCHLUESSEL = {"OLIVIA": "OliviaArt", "CONTESTIA": "ContestiaArt", "MT63": "Mt63Art", "MFSK": "MfskArt",
+                  "THOR": "ThorArt", "DOMINOEX": "DominoexArt", "APRS": "AprsArt"}   # so steht die Spielart in den Einstellungen
+SIGNALMITTE = 1500                # Mitte des Signals im Ton (Hz): Arbeitsfrequenz + 1500 Hz
+MITTE_JE_ART = {"APRS": dxm_paket.MITTE}          # Packet auf Kurzwelle: üblich 1700 Hz
+
+
+def art_pruefen(mode, art):
+    """Spielart, die es für die Betriebsart gibt (sonst die Vorgabe)."""
+    arten, vorgabe = SPIELARTEN[mode]
+    return art if art in arten else vorgabe
+
+
+def hilfs_programm(mode):
+    """(Pfad des Hilfsprogramms oder leer, Dateiname ohne Endung)"""
+    if mode == "APRS":
+        return "eingebaut", ""
+    if mode in dxm_olivia.ARTEN:
+        return dxm_olivia.exe(), "dxm_olivia"
+    if mode == "MT63":
+        return dxm_mt63.exe(), "dxm_mt63"
+    return dxm_fldigi.exe(), "dxm_fldigi"
+
+
+def hilfs_empfang(mode, art, f, sperre, log):
+    if mode == "APRS":
+        return dxm_paket.PaketEmpfang(art, f, sperre, log)
+    if mode in dxm_olivia.ARTEN:
+        return dxm_olivia.OliviaEmpfang(mode, art, f, sperre, log)
+    if mode == "MT63":
+        return dxm_mt63.Mt63Empfang(art, f, sperre, log)
+    return dxm_fldigi.FldigiEmpfang(mode, art, f, sperre, log)
+
+
+def hilfs_welle(mode, art, text, f):
+    if mode == "APRS":
+        return dxm_paket.welle(art, text, f)
+    if mode in dxm_olivia.ARTEN:
+        return dxm_olivia.welle(mode, art, text, f)
+    if mode == "MT63":
+        return dxm_mt63.welle(art, text, f)
+    return dxm_fldigi.welle(mode, art, text, f)
 MAKROS = [("CQ", "CQ CQ CQ de %M %M %M pse k"), ("Anruf", "%H de %M %M k"), ("Rapport", "%H de %M ur 599 599 loc %G hw? k"),
           ("73", "%H de %M tnx QSO 73 sk"), ("Station", "%H de %M "), ("QRZ?", "QRZ? de %M k")]
 RUF_RE = re.compile(r"^(?=.*\d)(?=.*[A-Z])(?:[A-Z0-9]{1,4}/)?[A-Z0-9]{1,3}\d[A-Z0-9]{0,3}[A-Z](?:/[A-Z0-9]{1,4})?$")
@@ -38,7 +92,8 @@ RUF_RE = re.compile(r"^(?=.*\d)(?=.*[A-Z])(?:[A-Z0-9]{1,4}/)?[A-Z0-9]{1,3}\d[A-Z
 
 # --------------------------------------------------------------------------- Empfang
 class FreiEmpfang(QObject):
-    """Ereignisse (Signal neu): ("text", str) · ("jtty", nr, stand, hz, db, text) · ("sstv", Meldung) · ("fehler", text)"""
+    """Ereignisse (Signal neu): ("text", str) · ("hell", Spalten) · ("jtty", nr, stand, hz, db, text) · ("sstv", Meldung) ·
+    ("fehler", text)"""
     neu = pyqtSignal(object)
 
     def __init__(self, log=print):
@@ -50,7 +105,7 @@ class FreiEmpfang(QObject):
         self.guete = 0.0
         self.freq = 0.0
         self._proc = None
-        self._e = {"f": 1500.0, "nachziehen": True, "sperre": 30, "umkehr": False}
+        self._e = {"f": 1500.0, "nachziehen": True, "sperre": 30, "umkehr": False, "arten": {m: v[1] for m, v in SPIELARTEN.items()}}
         self._wartend = 0
         self._stumm = False
         threading.Thread(target=self._lauf, daemon=True).start()
@@ -108,21 +163,43 @@ class FreiEmpfang(QObject):
         if mode == self.mode:
             return
         self._jtty_ende()
+        self._modem_ende()
         self.modem, self.guete = None, 0.0
         self.mode = mode
         e = self._e
-        if mode == "PSK31":
-            self.modem = dxm_textmodem.PskEmpfang(e["f"], e["nachziehen"], e["sperre"])
+        if mode in dxm_textmodem.PSK_TEMPO:
+            self.modem = dxm_textmodem.PskEmpfang(e["f"], e["nachziehen"], e["sperre"], dxm_textmodem.PSK_TEMPO[mode])
         elif mode == "RTTY":
             self.modem = dxm_textmodem.RttyEmpfang(e["f"], e["nachziehen"], e["sperre"], e["umkehr"])
+        elif mode == "HELL":
+            self.modem = dxm_hell.HellEmpfang(e["f"], e["nachziehen"], e["sperre"])
+        elif mode in SPIELARTEN:
+            self.modem = hilfs_empfang(mode, e["arten"].get(mode), e["f"], e["sperre"], self.log)
+            pfad, datei = hilfs_programm(mode)
+            if not pfad:
+                self.neu.emit(("fehler", "%s: decoder/%s.exe fehlt." % (mode, datei)))
         elif mode == "SSTV":
             self.modem = dxm_sstv.Empfang()
         elif mode == "JTTY":
             self._jtty_start()
 
+    def _modem_ende(self):
+        """Ein Empfänger mit eigenem Hilfsprogramm (Olivia, Contestia, MT63, MFSK, THOR, DominoEX) wird beendet."""
+        m = self.modem
+        if m is not None and hasattr(m, "schliessen"):
+            m.schliessen()
+
     def _einst(self, e):
         m = self.modem
-        if self.mode in ("PSK31", "RTTY") and m is not None:
+        if self.mode in SPIELARTEN and m is not None:
+            if art_pruefen(self.mode, e["arten"].get(self.mode)) != m.art:      # andere Spielart: neuer Empfänger
+                m.schliessen()
+                self.modem = m = hilfs_empfang(self.mode, e["arten"].get(self.mode), e["f"], e["sperre"], self.log)
+                self.guete = 0.0
+            m.sperre = e["sperre"]
+            m.frequenz(e["f"])
+            return
+        if (self.mode in dxm_textmodem.PSK_TEMPO or self.mode in ("RTTY", "HELL")) and m is not None:
             m.nachziehen, m.sperre = e["nachziehen"], e["sperre"]
             m.frequenz(e["f"])
             if self.mode == "RTTY":
@@ -146,6 +223,11 @@ class FreiEmpfang(QObject):
                     m = ("zeilen", m[1], m[2].copy())
                 self.neu.emit(("sstv", m))
             self.guete = 100.0 * getattr(self.modem, "sync_guete", 0.0) if self.modem.art is not None else 0.0
+        elif self.mode == "HELL" and self.modem is not None:
+            spalten = self.modem.ton(x)                     # Hellschreiber: ein Bildstreifen, kein Text
+            self.guete, self.freq = self.modem.guete, self.modem.f
+            if len(spalten):
+                self.neu.emit(("hell", spalten))
         elif self.modem is not None:
             t = self.modem.ton(x)
             self.guete, self.freq = self.modem.guete, self.modem.f
@@ -197,6 +279,7 @@ class FreiEmpfang(QObject):
 
     def beenden(self):
         self._jtty_ende()
+        self._modem_ende()
 
 
 def jtty_toene(text):
@@ -230,14 +313,19 @@ def jtty_stuecke(text, laenge=60):
     return aus + ([zeile] if zeile else [])
 
 
-def text_welle(mode, text, f, umkehr=False):
+def text_welle(mode, text, f, umkehr=False, art=None):
     """(gesendeter Text, Ton) für eine der Tastatur-Betriebsarten."""
-    if mode == "PSK31":
+    if mode in dxm_textmodem.PSK_TEMPO:
         t = dxm_textmodem.ohne_umlaute(text)
-        return t, dxm_textmodem.psk_welle(t + "\n", f)
+        return t, dxm_textmodem.psk_welle(t + "\n", f, baud=dxm_textmodem.PSK_TEMPO[mode])
     if mode == "RTTY":
         t = dxm_textmodem.ohne_umlaute(text).upper()
         return t, dxm_textmodem.rtty_welle("\n" + t + "\n", f, umkehr)
+    if mode == "HELL":
+        t = dxm_hell.sendetext(text)
+        return t, dxm_hell.hell_welle(t, f)
+    if mode in SPIELARTEN:
+        return hilfs_welle(mode, art, text, f)
     raus, wellen = [], []
     for s in jtty_stuecke(text):
         t, toene = jtty_toene(s)
@@ -314,6 +402,117 @@ class Bildflaeche(QLabel):
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self._neu()
+
+
+class HellStreifen(QWidget):
+    """Der Bildstreifen des Hellschreibers: Spalte für Spalte von links nach rechts, jede Spalte zweimal übereinander.
+    Ist eine Zeile voll, beginnt darunter die nächste – die neueste steht unten. Eigene Aussendungen in Rot.
+    Mausrad: zurückblättern."""
+    REIHEN = dxm_hell.ZEILEN
+    MERKEN = 300                                    # so viele Zeilen bleiben zum Zurückblättern
+
+    def __init__(self):
+        super().__init__()
+        self.dunkel = False
+        self.hoehe = 64                             # Höhe einer Zeile (beide Abzüge) in Bildpunkten
+        self.zeilen = []                            # je Zeile: {"tx": bool, "zeit": "HH:MM", "sp": [Spalten …]}
+        self.zurueck = 0                            # so viele Zeilen zurückgeblättert
+        self.setMinimumSize(200, 80)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+
+    # ----- Maße -----
+    def _rand(self):
+        return self.fontMetrics().horizontalAdvance("00:00 Tx") + 10
+
+    def spaltenbreite(self):
+        return self.hoehe / 14.0                    # eine Spalte ist so breit wie ein Punkt hoch ist (7 Punkte je Abzug)
+
+    def fassung(self):
+        """So viele Spalten passen in eine Zeile."""
+        return max(20, int((self.width() - self._rand() - 4) / self.spaltenbreite()))
+
+    # ----- Inhalt -----
+    def _neue_zeile(self, tx):
+        self.zeilen.append({"tx": tx, "zeit": time.strftime("%H:%M", time.gmtime(dxm_zeit.jetzt())), "sp": []})
+        if self.zurueck:
+            self.zurueck += 1                       # beim Zurückblättern bleibt stehen, was man gerade liest
+        if len(self.zeilen) > self.MERKEN:
+            del self.zeilen[0]
+            self.zurueck = min(self.zurueck, len(self.zeilen) - 1)
+
+    def _anfuegen(self, spalten, tx):
+        n = self.fassung()
+        for s in spalten:
+            if not self.zeilen or self.zeilen[-1]["tx"] != tx or len(self.zeilen[-1]["sp"]) >= n:
+                self._neue_zeile(tx)
+            self.zeilen[-1]["sp"].append(s)
+        self.update()
+
+    def dazu(self, spalten):
+        """Empfangene Spalten (n × 28, Zeile 0 unten, 0 = Papier … 255 = schwarz)."""
+        self._anfuegen(list(np.asarray(spalten, dtype=np.uint8)), False)
+
+    def tx(self, text):
+        """Eigene Aussendung: so, wie sie beim Empfänger ankommt."""
+        r = dxm_hell.raster(text)
+        if len(r):
+            self._anfuegen(list((np.repeat(r, self.REIHEN // dxm_hell.HALB, axis=1) * 255).astype(np.uint8)), True)
+            self._neue_zeile(False)                 # der Empfang geht in einer eigenen Zeile weiter
+            self.update()
+
+    def leeren(self):
+        self.zeilen, self.zurueck = [], 0
+        self.update()
+
+    def spalten_gesamt(self, tx=None):
+        return sum(len(z["sp"]) for z in self.zeilen if tx is None or z["tx"] == tx)
+
+    # ----- Zeichnen -----
+    def _farben(self):
+        if self.dunkel:
+            return (24, 24, 27), (229, 231, 235), (248, 113, 113), QColor("#9ca3af")
+        return (255, 255, 255), (0, 0, 0), (200, 30, 30), QColor("#6b7280")
+
+    def zeilenbild(self, z):
+        """Eine Zeile als Bild: zwei Abzüge übereinander, oben = Ende der Spalte. Der obere Abzug ist um eine Spalte
+        versetzt: Auf das Ende einer Spalte folgt in der Zeit der Anfang der nächsten. So steht ein Zeichen, das über
+        die Grenze der beiden Abzüge reicht, gerade und ohne Stufe da – gleich, wie der Takt der Gegenstation liegt."""
+        papier, tinte, rot, _ = self._farben()
+        a = np.array(z["sp"], dtype=np.float32).T[::-1] / 255.0          # Reihen × Spalten, oben zuerst
+        oben = np.zeros_like(a)
+        oben[:, :-1] = a[:, 1:]
+        a = np.vstack([oben, a])[:, :, None]
+        von, nach = np.array(papier, np.float32), np.array(rot if z["tx"] else tinte, np.float32)
+        return qbild(np.round(von + (nach - von) * a).astype(np.uint8))
+
+    def paintEvent(self, _e):
+        from PyQt5.QtCore import QRectF
+        p = QPainter(self)
+        papier, _tinte, _rot, grau = self._farben()
+        p.fillRect(self.rect(), QColor(*papier))
+        p.setRenderHint(QPainter.SmoothPixmapTransform, True)
+        rand, sb = self._rand(), self.spaltenbreite()
+        y = self.height() - 3
+        ende = len(self.zeilen) - self.zurueck
+        for z in reversed(self.zeilen[:max(0, ende)]):
+            if not z["sp"]:
+                continue
+            y -= self.hoehe
+            if y + self.hoehe < 0:
+                break
+            p.drawImage(QRectF(rand, y, len(z["sp"]) * sb, self.hoehe), self.zeilenbild(z))
+            p.setPen(QColor(200, 30, 30) if z["tx"] else grau)
+            p.drawText(4, int(y + self.hoehe / 2 + self.fontMetrics().ascent() / 2), z["zeit"] + (" Tx" if z["tx"] else ""))
+            y -= 4
+        if self.zurueck:
+            p.setPen(grau)
+            p.drawText(self.rect().adjusted(0, 2, -6, 0), Qt.AlignRight | Qt.AlignTop, dxm_i18n.tr("zurückgeblättert – Mausrad nach unten"))
+        p.end()
+
+    def wheelEvent(self, e):
+        schritt = 1 if e.angleDelta().y() > 0 else -1
+        self.zurueck = max(0, min(len(self.zeilen) - 1, self.zurueck + schritt))
+        self.update()
 
 
 class Lesefenster(QPlainTextEdit):
@@ -424,7 +623,40 @@ class FreiSteuerung:
         self.freiText.setToolTip("Empfangener Text, eigene Aussendungen in Rot. Doppelklick auf ein Rufzeichen übernimmt es als DX Call.")
         self.freiText.gewaehlt.connect(self._frei_ruf)
         v.addWidget(self.freiText, 1)
+        self.freiHell = HellStreifen()
+        self.freiHell.setObjectName("freiHell")
+        self.freiHell.setToolTip("Hellschreiber: Das Bild wird mit dem Auge gelesen, nicht dekodiert. Jede Zeile steht zweimal\n"
+                                 "übereinander – eine davon ist immer vollständig. Wandert die Schrift langsam nach oben oder unten,\n"
+                                 "stimmt der Takt der Gegenstation nicht ganz; lesbar bleibt sie trotzdem. Eigene Aussendungen in Rot.\n"
+                                 "Mausrad: zurückblättern. Das Rufzeichen der Gegenstation von Hand in „DX Call“ eintragen.")
+        self.freiHell.hide()
+        v.addWidget(self.freiHell, 1)
         z = QHBoxLayout()
+        self.freiArt = QComboBox()
+        self.freiArt.setObjectName("freiArt")
+        self.freiArt.addItems(list(TEXTARTEN))
+        self.freiArt.setToolTip("Schreib-Betriebsart wechseln. PSK63 und PSK125 arbeiten wie PSK31, nur doppelt und\n"
+                                "viermal so schnell – entsprechend breiter und mit weniger Reichweite.\n"
+                                "HELL: Hellschreiber (Feld-Hell) – die Schrift kommt als Bildstreifen an.\n"
+                                "OLIVIA und CONTESTIA: für sehr schwache Signale; die Spielart steht daneben.\n"
+                                "MT63: breit und schnell, übersteht Schwund und Störträger.\n"
+                                "MFSK, THOR, DOMINOEX: ein springender Ton; die Zahl daneben ist die Geschwindigkeit.\n"
+                                "APRS: Packet Radio – Standorte, Status und Nachrichten in Paketen mit Prüfsumme.")
+        self.freiArt.activated.connect(lambda _i: self.modus_setzen(self.freiArt.currentText()))
+        z.addWidget(self.freiArt)
+        self.freiSpielart = QComboBox()
+        self.freiSpielart.setObjectName("freiSpielart")
+        self.freiSpielart.setToolTip("Spielart. Beide Stationen müssen dieselbe einstellen.\n"
+                                     "Olivia und Contestia: Töne / Bandbreite in Hz. Mehr Töne und weniger Bandbreite: langsamer,\n"
+                                     "aber es reicht weiter. Üblich zum Anrufen: Olivia 8/250.\n"
+                                     "MT63: Bandbreite in Hz und Verschachtelung (S kurz, L lang – sicherer, aber der Text kommt später).\n"
+                                     "MFSK, THOR, DOMINOEX: Geschwindigkeit. Kleinere Zahl: langsamer, schmaler, es reicht weiter.\n"
+                                     "Bei diesen erscheint der Text erst einige Sekunden, nachdem er gesendet wurde.\n"
+                                     "APRS: 1200 Baud für UKW (FM, 144,800 MHz), 300 Baud für Kurzwelle (SSB, Mitte 1700 Hz).\n"
+                                     "Eingabe mit „!“ am Anfang sendet den Standort, mit DX Call eine Nachricht dorthin, sonst Status.")
+        self.freiSpielart.activated.connect(self._frei_spielart_gewaehlt)
+        self.freiSpielart.hide()
+        z.addWidget(self.freiSpielart)
         self.freiGueteText = QLabel("Signal")
         z.addWidget(self.freiGueteText)
         self.freiGuete = QProgressBar()
@@ -655,11 +887,37 @@ class FreiSteuerung:
             for w in (self.freiGueteText, self.freiGuete, self.freiSperreText, self.freiSperre, self.freiAfc):
                 w.setVisible(mode != "JTTY")
             self.freiUmkehr.setVisible(mode == "RTTY")
+            oli = mode in SPIELARTEN
+            self.freiSpielart.setVisible(oli)
+            if oli:
+                # diese Empfänger suchen und ziehen selbst nach, jeder in seinem eigenen Bereich um die Rx-Frequenz
+                self.freiAfc.setVisible(False)
+                self.freiSpielart.blockSignals(True)
+                self.freiSpielart.clear()
+                self.freiSpielart.addItems(list(SPIELARTEN[mode][0]))
+                self.freiSpielart.setCurrentIndex(max(0, self.freiSpielart.findText(self.spielart(mode))))
+                self.freiSpielart.blockSignals(False)
+                if not war or getattr(self, "_frei_mode_vorher", "") not in SPIELARTEN:
+                    self.RxFreqSpinBox.setValue(MITTE_JE_ART.get(mode, SIGNALMITTE))
+                elif mode in MITTE_JE_ART and getattr(self, "_frei_mode_vorher", "") != mode:
+                    self.RxFreqSpinBox.setValue(MITTE_JE_ART[mode])
+                elif getattr(self, "_frei_mode_vorher", "") in MITTE_JE_ART and mode not in MITTE_JE_ART:
+                    self.RxFreqSpinBox.setValue(SIGNALMITTE)
+            self._frei_mode_vorher = mode
+            self.freiText.setVisible(mode != "HELL")
+            self.freiHell.setVisible(mode == "HELL")
+            self.freiArt.blockSignals(True)
+            self.freiArt.setCurrentIndex(max(0, self.freiArt.findText(mode)))
+            self.freiArt.blockSignals(False)
             self.freiEingabe.setPlaceholderText(dxm_i18n.tr("Text eingeben – Enter sendet"))
-            if mode != "SSTV":
+            if mode == "HELL":
+                self.freiHell.dunkel = bool(self.E.m.get("Dunkel", False))
+                self.freiEingabe.setPlaceholderText(dxm_i18n.tr("Text eingeben – Enter sendet (Großbuchstaben, ohne Umlaute)"))
+            elif mode != "SSTV":
                 self.freiText.dunkel = bool(self.E.m.get("Dunkel", False))
                 self.freiText.neue_zeile()
-                self.freiText.dazu("— %s %s —\n" % (time.strftime("%H:%M", time.gmtime(dxm_zeit.jetzt())), mode), "kopf")
+                name = "%s %s" % (mode, self.spielart(mode)) if oli else mode
+                self.freiText.dazu("— %s %s —\n" % (time.strftime("%H:%M", time.gmtime(dxm_zeit.jetzt())), name), "kopf")
             else:
                 self._sstv_liste_fuellen()
                 self._sstv_vorschau()
@@ -685,6 +943,8 @@ class FreiSteuerung:
         import dxm_farben as F
         dunkel = bool(self.E.m.get("Dunkel", False))
         self.freiText.dunkel = dunkel
+        self.freiHell.dunkel = dunkel
+        self.freiHell.update()
         rand = F.d("rand") if dunkel else "#6b7280"
         for w in (self.freiText, self.freiEingabe, self.sstvRx, self.sstvTx):
             stil = "#%s {border: 1px solid %s;}" % (w.objectName(), rand)
@@ -695,11 +955,31 @@ class FreiSteuerung:
     def _frei_einst(self, *_):
         m = self.E.m
         m["FreiSperre"], m["FreiAFC"], m["RTTYUmkehr"] = self.freiSperre.value(), self.freiAfc.isChecked(), self.freiUmkehr.isChecked()
+        dxm_paket.EIGENER_ORT = dxm_paket.locator_ort(self.cfg("MyGrid"))       # APRS: Entfernung und Richtung
         self.frei.einstellen(f=float(self.RxFreqSpinBox.value()), sperre=self.freiSperre.value(),
-                             nachziehen=self.freiAfc.isChecked(), umkehr=self.freiUmkehr.isChecked())
+                             nachziehen=self.freiAfc.isChecked(), umkehr=self.freiUmkehr.isChecked(),
+                             arten={k: self.spielart(k) for k in SPIELARTEN})
+
+    def spielart(self, mode=None):
+        """Spielart (Olivia: Töne/Bandbreite, MT63: Bandbreite und Verschachtelung, MFSK/THOR/DominoEX:
+        Geschwindigkeit); für andere Betriebsarten leer."""
+        mode = mode or getattr(self, "mode", "")
+        if mode not in SPIELARTEN:
+            return ""
+        return art_pruefen(mode, self.E.m.get(ART_SCHLUESSEL[mode]))
+
+    def _frei_spielart_gewaehlt(self, _i=0):
+        if self.mode not in SPIELARTEN:
+            return
+        self.E.m[ART_SCHLUESSEL[self.mode]] = self.freiSpielart.currentText()
+        self.E.speichern()
+        self.freiText.neue_zeile()
+        self.freiText.dazu("— %s %s %s —\n" % (time.strftime("%H:%M", time.gmtime(dxm_zeit.jetzt())), self.mode, self.spielart()), "kopf")
+        self._frei_einst()
 
     def _frei_leeren(self):
         self.freiText.clear()
+        self.freiHell.leeren()
         self._jtty_zeilen = {}
 
     # ---------- Ereignisse aus dem Empfang ----------
@@ -711,6 +991,9 @@ class FreiSteuerung:
                 self.freiText.neue_zeile()
             self._frei_zuletzt = "rx"
             self.freiText.dazu(e[1])
+        elif e[0] == "hell":
+            if self.mode == "HELL" and self._frei_an:
+                self.freiHell.dazu(e[1])
         elif e[0] == "jtty":
             if self.mode == "JTTY":
                 self._jtty_zeile(*e[1:])
@@ -784,6 +1067,9 @@ class FreiSteuerung:
         text = " ".join(self.freiEingabe.text().split())
         if not text or not self._frei_darf(text):
             return
+        if self.mode == "HELL" and not dxm_hell.sendetext(text):
+            self.status("Hellschreiber: In diesem Text ist kein Zeichen, das sich senden lässt.", 8000)
+            return
         self.freiEingabe.clear()
         self._benutzer()
         if self._frei_sendet or self.sender.laeuft():
@@ -796,12 +1082,23 @@ class FreiSteuerung:
         mode, umkehr = self.mode, self.freiUmkehr.isChecked()
         # gesendet wird genau dort, wo empfangen wird – sonst hört die Gegenstation nichts
         f = self.RxFreqSpinBox.value()
-        if self.freiAfc.isChecked() and mode != "JTTY" and self.frei.guete >= self.freiSperre.value() and abs(self.frei.freq - f) <= 45:
+        if (self.freiAfc.isChecked() and mode != "JTTY" and mode not in SPIELARTEN
+                and self.frei.guete >= self.freiSperre.value() and abs(self.frei.freq - f) <= 45):
             f = int(round(self.frei.freq))
+        art = self.spielart(mode)
+        if mode == "APRS":
+            # aus der Eingabe wird ein Paket: „!…“ = Standort, mit DX Call = Nachricht dorthin, sonst Status
+            try:
+                text = dxm_paket.eingabe(self.my_call, text, self.dxCallEntry.text().strip(), self.cfg("MyGrid"), art)
+            except ValueError as ex:
+                self.status(str(ex), 10000)
+                return
         self.TxFreqSpinBox.setValue(f)
         ton = float(self._split_vorbereiten())
+        if mode == "APRS" and art == "1200" and getattr(self, "cat", None) is not None:
+            self.cat.tx_frequenz(0)                 # 1200 Baud auf FM: feste Töne, kein Versatz der Sendefrequenz
         self._frei_sendet = [mode, text, None, 0.0]
-        self.sender.senden_welle(lambda: text_welle(mode, text, ton, umkehr))
+        self.sender.senden_welle(lambda: text_welle(mode, text, ton, umkehr, art))
 
     def sstv_senden(self):
         if self.mode != "SSTV":
@@ -827,7 +1124,9 @@ class FreiSteuerung:
             return
         self.frei.stumm(True)
         s[2], s[3] = time.time(), self.sender.dauer
-        if s[0] != "SSTV":
+        if s[0] == "HELL":
+            self.freiHell.tx(gesendet)
+        elif s[0] != "SSTV":
             self.freiText.neue_zeile()
             self.freiText.dazu("%s Tx  " % time.strftime("%H:%M:%S", time.gmtime(dxm_zeit.jetzt())), "kopf")
             self.freiText.dazu(gesendet.strip() + "\n", "tx")
@@ -873,6 +1172,8 @@ class FreiSteuerung:
             self.freiStand.setText("")
         elif self.mode == "JTTY":
             self.freiStand.setText("JTTY liest alles zwischen 200 und 2900 Hz mit")
+        elif self.mode in SPIELARTEN:
+            self.freiStand.setText("%s %s auf %d Hz" % (self.mode, self.spielart(), self.RxFreqSpinBox.value()))
         elif self.mode in TEXTARTEN:
             f = self.frei.freq or self.RxFreqSpinBox.value()
             self.freiStand.setText("%s auf %d Hz" % (self.mode, round(f)))

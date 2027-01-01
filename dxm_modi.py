@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """Alle Betriebsarten: Takt, Decoder-Aufruf, Sendesignal.
 
-Empfang: FT8 mit unserem eigenen Decoder (decoder/dxm_ft8.exe), LQ8 mit decoder/dxm_lq.exe, JS8 mit decoder/dxm_js8.exe,
+Empfang: FT8 mit unserem eigenen Decoder (decoder/dxm_ft8.exe; SuperFox-Sendungen im Hound-Betrieb: decoder/dxm_sfox.exe),
+LQ8 mit decoder/dxm_lq.exe, JS8 mit decoder/dxm_js8.exe,
 alle anderen mit dem Original-Decoder jt9 aus der installierten WS- bzw. WSJT-X-Version (jt9 -5 FT4, -6 JT65, -9 JT9,
 -4 JT4, -3 Q65, -k MSK144, -7 FST4, -W FST4W), WSPR mit wsprd.
 Senden: decoder/dxm_tx.exe – baut das Signal mit den WSJT-X-Routinen (genft4, gen65, genq65 …)
@@ -38,14 +39,30 @@ MODI = {
     # ohne Zeittakt (dxm_frei): durchgehender Empfang, gesendet wird sofort; die Periode gilt nur für Uhr und Wasserfall
     "JTTY":   {"perioden": [15], "periode": 15, "jt9": None, "zeichen": "", "sub": [], "start": 0.0},
     "PSK31":  {"perioden": [15], "periode": 15, "jt9": None, "zeichen": "", "sub": [], "start": 0.0},
+    "PSK63":  {"perioden": [15], "periode": 15, "jt9": None, "zeichen": "", "sub": [], "start": 0.0},
+    "PSK125": {"perioden": [15], "periode": 15, "jt9": None, "zeichen": "", "sub": [], "start": 0.0},
     "RTTY":   {"perioden": [15], "periode": 15, "jt9": None, "zeichen": "", "sub": [], "start": 0.0},
+    "HELL":   {"perioden": [15], "periode": 15, "jt9": None, "zeichen": "", "sub": [], "start": 0.0},
+    "OLIVIA": {"perioden": [15], "periode": 15, "jt9": None, "zeichen": "", "sub": [], "start": 0.0},
+    "CONTESTIA": {"perioden": [15], "periode": 15, "jt9": None, "zeichen": "", "sub": [], "start": 0.0},
+    "MT63":   {"perioden": [15], "periode": 15, "jt9": None, "zeichen": "", "sub": [], "start": 0.0},
+    "MFSK":   {"perioden": [15], "periode": 15, "jt9": None, "zeichen": "", "sub": [], "start": 0.0},
+    "THOR":   {"perioden": [15], "periode": 15, "jt9": None, "zeichen": "", "sub": [], "start": 0.0},
+    "DOMINOEX": {"perioden": [15], "periode": 15, "jt9": None, "zeichen": "", "sub": [], "start": 0.0},
+    "APRS":   {"perioden": [15], "periode": 15, "jt9": None, "zeichen": "", "sub": [], "start": 0.0},
     "SSTV":   {"perioden": [15], "periode": 15, "jt9": None, "zeichen": "", "sub": [], "start": 0.0},
 }
 REIHENFOLGE = ["FT8", "FT4", "FT2", "LQ8", "JS8", "MSK144", "Q65", "JT65", "JT9", "JT4", "FST4", "FST4W", "WSPR", "JTTY", "PSK31",
-               "RTTY", "SSTV"]
+               "PSK63", "PSK125", "RTTY", "HELL", "OLIVIA", "CONTESTIA", "MT63", "MFSK", "THOR", "DOMINOEX", "APRS", "SSTV"]
 
 # Betriebsarten ohne Zeittakt: Schreiben von Hand und Bilder (dxm_frei)
-FREI = ("JTTY", "PSK31", "RTTY", "SSTV")
+FREI = ("JTTY", "PSK31", "PSK63", "PSK125", "RTTY", "HELL", "OLIVIA", "CONTESTIA", "MT63", "MFSK", "THOR", "DOMINOEX",
+        "APRS", "SSTV")
+# davon die zum Schreiben (Auswahlliste im Schreibfenster); SSTV hat eine eigene Seite
+SCHREIBEN = ("JTTY", "PSK31", "PSK63", "PSK125", "RTTY", "HELL", "OLIVIA", "CONTESTIA", "MT63", "MFSK", "THOR", "DOMINOEX",
+             "APRS")
+# Knopf im Hauptfenster, der für eine Betriebsart ohne eigenen Knopf mit aufleuchtet
+FAMILIE = {"PSK63": "PSK31", "PSK125": "PSK31"}
 
 # Betriebsarten, die im selben 15-Sekunden-Takt laufen und sich gleichzeitig dekodieren lassen („Mitlesen“)
 GLEICHER_TAKT = ("FT8", "LQ8", "JS8")
@@ -53,7 +70,8 @@ GLEICHER_TAKT = ("FT8", "LQ8", "JS8")
 # Kurzname für die Spalte „Betriebsart“ in Bandaktivität und Rx-Frequenz (drei Zeichen)
 KURZ = {"FT8": "FT8", "FT4": "FT4", "FT2": "FT2", "LQ8": "LQ8", "JS8": "JS8", "MSK144": "MSK", "Q65": "Q65", "JT65": "J65",
         "JT9": "JT9", "JT4": "JT4", "FST4": "FS4", "FST4W": "FSW", "WSPR": "WSP", "JTTY": "JTY", "PSK31": "PSK",
-        "RTTY": "RTY", "SSTV": "STV"}
+        "PSK63": "P63", "PSK125": "P12", "RTTY": "RTY", "HELL": "HEL", "OLIVIA": "OLI", "CONTESTIA": "CON", "MT63": "MT6",
+        "MFSK": "MFK", "THOR": "THO", "DOMINOEX": "DOM", "APRS": "APR", "SSTV": "STV"}
 _VON_KURZ = {v: k for k, v in KURZ.items()}
 # frühere Schreibweise der Spalte (Zeichen wie in WSJT-X) – wird beim Lesen einer Zeile weiter verstanden
 _VON_ZEICHEN = {"~": "FT8", "+": "FT4", "#": "JT65", "@": "JT9", "$": "JT4", ":": "Q65", "&": "MSK144", "`": "FST4"}
@@ -64,7 +82,9 @@ ANZEIGE_RE = re.compile(r"^(\d\d:?\d\d:?\d\d)\s+(-?\d+)\s+(-?[\d.]+)\s+(\d+)\s+(
 # Farbe je Betriebsart (wie die Anzeige unten links in WSJT-X/WS; LQ8 und JS8 eigene Farben)
 FARBE = {"FT8": "#ff6699", "FT4": "#ff0099", "FT2": "#ffb000", "LQ8": "#ffe066", "JS8": "#66ccff", "MSK144": "#ff6666",
          "Q65": "#99ff33", "JT65": "#66ff66", "JT9": "#6699ff", "JT4": "#cc99ff", "FST4": "#99ff66", "FST4W": "#6699ff",
-         "WSPR": "#ff66ff", "JTTY": "#5eead4", "PSK31": "#fdba74", "RTTY": "#c4b5fd", "SSTV": "#fca5a5"}
+         "WSPR": "#ff66ff", "JTTY": "#5eead4", "PSK31": "#fdba74", "PSK63": "#fb923c", "PSK125": "#f59e0b",
+         "RTTY": "#c4b5fd", "HELL": "#bef264", "OLIVIA": "#f0abfc", "CONTESTIA": "#f9a8d4", "MT63": "#93c5fd",
+         "MFSK": "#86efac", "THOR": "#fcd34d", "DOMINOEX": "#d8b4fe", "APRS": "#7dd3fc", "SSTV": "#fca5a5"}
 
 
 def farbe(mode):
@@ -210,9 +230,38 @@ def jtty_exe():
     return programm("dxm_jtty")
 
 
+def olivia_exe():
+    """Olivia und Contestia: Sendesignal und Empfang."""
+    p = programm("dxm_olivia")
+    return p if p and os.path.isfile(p) else ""
+
+
+def mt63_exe():
+    """MT63: Sendesignal und Empfang."""
+    p = programm("dxm_mt63")
+    return p if p and os.path.isfile(p) else ""
+
+
+def fldigi_exe():
+    """MFSK, THOR und DominoEX: Sendesignal und Empfang."""
+    p = programm("dxm_fldigi")
+    return p if p and os.path.isfile(p) else ""
+
+
+def sfox_exe():
+    """SuperFox-Empfänger (Hound-Betrieb)."""
+    return programm("dxm_sfox")
+
+
 def decoder_vorhanden(mode):
     if mode == "JTTY":
         return bool(jtty_exe())
+    if mode in ("OLIVIA", "CONTESTIA"):
+        return bool(olivia_exe())
+    if mode == "MT63":
+        return bool(mt63_exe())
+    if mode in ("MFSK", "THOR", "DOMINOEX"):
+        return bool(fldigi_exe())
     if mode == "FT8" or mode in FREI:
         return True
     if mode == "LQ8":

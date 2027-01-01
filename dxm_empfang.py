@@ -19,6 +19,7 @@ import ctypes
 import glob
 import math
 import os
+import re
 import subprocess
 import tempfile
 import threading
@@ -313,7 +314,7 @@ class Empfaenger:
                         self.einst[k] = float(neu[k])
                     except (TypeError, ValueError):
                         pass
-            for k in ("tiefe", "dial", "rx_df", "tx_df", "fmin", "fmax", "sub", "ap", "fortschritt", "ftol", "mtd"):
+            for k in ("tiefe", "dial", "rx_df", "tx_df", "fmin", "fmax", "sub", "ap", "fortschritt", "ftol", "mtd", "sfox"):
                 if k in neu:
                     try:
                         self.einst[k] = int(neu[k])
@@ -478,6 +479,11 @@ class Empfaenger:
     def _abschluss(self, t0, n):
         """Ein Decoder ist fertig. Zähler, „fertig“ und Status nur für die eingestellte Betriebsart – darauf wartet
         der QSO-Ablauf; was nur mitgelesen wird, meldet seine Zeilen und sonst nichts."""
+        nebenbei = getattr(self._lokal, "sfox", None)
+        if nebenbei is not None:                    # SuperFox läuft neben dem FT8-Decoder: erst danach ist die Periode fertig
+            self._lokal.sfox = None
+            nebenbei[0].join(25)
+            n += nebenbei[1][0]
         if getattr(self._lokal, "haupt", True):
             self.decodes_letzte = n
             self.melden("fertig", {"t0": t0})      # alle Dekodierungen dieser Periode sind gemeldet
@@ -506,15 +512,59 @@ class Empfaenger:
             return self.decodieren_js8(t0, stueck, plen)
         if mode != "FT8":
             return self.decodieren_jt9(t0, stueck, mode, plen)
-        if self.einst.get("mtd") and self.decodieren_mtd(t0, stueck):
-            return
+        # Hound-Betrieb: In der 1. Periode (00 und 30 s) sendet die Fox. Eine SuperFox-Sendung liest der eigene
+        # Empfänger dxm_sfox – neben dem FT8-Decoder, der weiter alles andere liest (auch die herkömmliche Fox).
+        self._lokal.sfox = None
+        if haupt and self.einst.get("sfox") and int(round(t0)) % 30 == 0:
+            zahl_sfox = [0]
+
+            def sfox_nebenher():
+                try:
+                    zahl_sfox[0] = self.decodieren_sfox(t0, stueck)
+                except Exception as ex:
+                    self.log("SuperFox: %s" % ex)
+            faden = threading.Thread(target=sfox_nebenher, daemon=True)
+            faden.start()
+            self._lokal.sfox = (faden, zahl_sfox)
+        mtd = int(self.einst.get("mtd") or 0)       # 0: eigener Decoder · 1: Mehrkern-Decoder · 2: beide zugleich
         exe = self.decoder_exe()
+        if mtd and (mtd == 1 or not os.path.isfile(exe)) and self.decodieren_mtd(t0, stueck):
+            return
         if not os.path.isfile(exe):
             if haupt:
                 self.fehler = "Decoder fehlt (Ordner „decoder“)"
                 self.status_melden()
             return
         e = dict(self.einst)
+        # Beide zugleich (Menü Dekodieren): Die zwei Decoder arbeiten verschieden – der eigene (wie WSJT-X) findet auf
+        # vollem Band mehr, der Mehrkern-Decoder einzelne sehr schwache CQ-Rufer. Jede Nachricht wird einmal gemeldet,
+        # von dem Decoder, der sie zuerst hat.
+        gemeldet, sperre, zahl_mtd = set(), threading.Lock(), [0]
+
+        def nur_neu(d):
+            if mtd != 2:
+                return True
+            k = " ".join(d["msg"].split())
+            with sperre:
+                if k in gemeldet:
+                    return False
+                gemeldet.add(k)
+                return True
+
+        def mtd_nebenher():
+            self._lokal.haupt = haupt
+            try:
+                for d in self._mtd_dekodieren(t0, stueck) or ():
+                    if nur_neu(d):
+                        zahl_mtd[0] += 1
+                        self.melden("eigen_decode", d)
+            except Exception as ex:
+                self.log("Mehrkern-Decoder (neben dem eigenen): %s" % ex)
+
+        nebenher = None
+        if mtd == 2:
+            nebenher = threading.Thread(target=mtd_nebenher, daemon=True)
+            nebenher.start()
         ordner = os.path.join(tempfile.gettempdir(), "dxm_empfang")
         os.makedirs(ordner, exist_ok=True)
         name = time.strftime("%y%m%d_%H%M%S", time.gmtime(t0)) + ".wav"
@@ -561,8 +611,9 @@ class Empfaenger:
                 return
             zahl[1] += 1
             if d["art"] == 0:
-                zahl[0] += 1
-                self.melden("eigen_decode", d)
+                if nur_neu(d):
+                    zahl[0] += 1
+                    self.melden("eigen_decode", d)
             else:
                 self.melden("eigen_falsch", d)
 
@@ -584,9 +635,11 @@ class Empfaenger:
             os.remove(pfad)
         except OSError:
             pass
-        if not fertig and not zahl[1]:
+        if nebenher is not None:
+            nebenher.join(25)                   # erst wenn beide fertig sind, ist die Periode fertig dekodiert
+        if not fertig and not zahl[1] and not zahl_mtd[0]:
             return
-        self._abschluss(t0, zahl[0])
+        self._abschluss(t0, zahl[0] + zahl_mtd[0])
 
     def _zeilen_lesen(self, befehl, je_zeile, frist=25):
         """Startet einen Decoder und reicht jede Ausgabezeile sofort an je_zeile weiter – nicht erst, wenn das Programm
@@ -625,15 +678,25 @@ class Empfaenger:
         """FT8 mit dem Mehrkern-Decoder aus WS/WSJT-X (jt9 -8 -M, Menü Decode → Use multithreaded FT8 decoder).
 
         Liefert False, wenn er fehlt oder nicht läuft – dann dekodiert der eigene Decoder diese Periode."""
+        liste = self._mtd_dekodieren(t0, stueck)
+        if liste is None:
+            return False
+        for d in liste:
+            self.melden("eigen_decode", d)
+        self._abschluss(t0, len(liste))
+        return True
+
+    def _mtd_dekodieren(self, t0, stueck):
+        """Eine Periode durch den Mehrkern-Decoder: Liste der Dekodierungen – oder None, wenn er fehlt oder nicht läuft."""
         if time.time() < getattr(self, "_mtd_pause_bis", 0):
-            return False                  # lief eben nicht: einige Minuten den eigenen Decoder nehmen
+            return None                   # lief eben nicht: einige Minuten den eigenen Decoder nehmen
         prog = dxm_modi.jt9_mtd()
         if not prog:
             if not getattr(self, "_mtd_fehlt_gemeldet", False):
                 self._mtd_fehlt_gemeldet = True
                 self.log("Mehrkern-Decoder: kein jt9 mit Mehrkern-Decoder gefunden (WS oder WSJT-X ab 3.0) – "
                          "es dekodiert der eigene Decoder.")
-            return False
+            return None
         e = dict(self.einst)
         ordner = os.path.join(tempfile.gettempdir(), "dxm_mtd")
         os.makedirs(ordner, exist_ok=True)
@@ -659,7 +722,7 @@ class Empfaenger:
         except (OSError, subprocess.TimeoutExpired) as ex:
             self._mtd_pause_bis = time.time() + 300
             self.log("Mehrkern-Decoder: %s – für 5 Minuten dekodiert der eigene Decoder." % ex)
-            return False
+            return None
         finally:
             try:
                 os.remove(pfad)
@@ -669,10 +732,10 @@ class Empfaenger:
             self._mtd_pause_bis = time.time() + 300
             self.log("Mehrkern-Decoder ohne Ergebnis (Code %s): %s – für 5 Minuten dekodiert der eigene Decoder."
                      % (r.returncode, (r.stderr or r.stdout)[-200:].strip()))
-            return False
+            return None
         self.mtd_dauer = time.time() - t_start
         t_ms = int((t0 % 86400) * 1000)
-        n = 0
+        liste = []
         gesehen = set()
         for snr, dt, df, msg, ap, unsicher in dxm_modi.ft8_mtd_zeilen(r.stdout):
             if (msg, df // 10) in gesehen:          # mehrere Durchgänge: dieselbe Nachricht nur einmal
@@ -682,10 +745,8 @@ class Empfaenger:
                  "dt_roh": dt, "df": int(df), "mode": "FT8", "mode_zeichen": "~", "msg": msg, "new": True,
                  "dial": e["dial"], "id": "DXE", "t_ms": t_ms, "ap": int(ap), "q": 0.1 if unsicher else 1.0,
                  "nsync": 0, "art": 0, "low_confidence": bool(unsicher), "decoder": "MTD"}
-            n += 1
-            self.melden("eigen_decode", d)
-        self._abschluss(t0, n)
-        return True
+            liste.append(d)
+        return liste
 
     def decodieren_jt9(self, t0, stueck, mode, plen):
         """Alle anderen Betriebsarten: Original-Decoder jt9 (bzw. wsprd) der WS/WSJT-X-Installation."""
@@ -767,6 +828,61 @@ class Empfaenger:
             self.log("Decoder %s ohne Ergebnis (Code %s): %s" % (name, r.returncode, (r.stderr or r.stdout)[-200:].strip()))
             return None
         return r.stdout
+
+    # ----- SuperFox (Hound-Betrieb): decoder/dxm_sfox aus dem WSJT-X-Quelltext -----
+    SFOX_ZEILE = re.compile(r"^\s*(\d{6})\s+(-?\d+)\s+(-?[\d.]+)\s+(-?\d+)\s+~\s+(.*?)\s*$")
+    SFOX_PRUEF = re.compile(r"^\$VERIFY\$\s+([A-Z0-9/]{2,13})\s+([0-9]{6})$")      # wie in WSJT-X (mainwindow.cpp)
+
+    def decodieren_sfox(self, t0, stueck):
+        """Eine SuperFox-Sendung (DXpedition) lesen. Jede Nachricht der Fox an einen Anrufer kommt als eigene Zeile
+        („DN9REH K1JT -08“, „DL1ABC K1JT RR73“, „CQ K1JT FN20“) und geht wie eine FT8-Dekodierung weiter – gekennzeichnet
+        mit sfox, weil im SuperFox-Verfahren anders geantwortet wird (kein Wechsel der Sendefrequenz). Die Prüfzahl der
+        Fox („$VERIFY$ K1JT 123456“) wird als eigenes Ereignis gemeldet. Liefert die Zahl der Nachrichten."""
+        exe = dxm_modi.sfox_exe()
+        if not exe or not os.path.isfile(exe):
+            if not getattr(self, "_sfox_fehlt_gemeldet", False):
+                self._sfox_fehlt_gemeldet = True
+                self.log("SuperFox: decoder/dxm_sfox nicht gefunden – SuperFox-Sendungen werden nicht gelesen.")
+            return 0
+        if time.time() < getattr(self, "_sfox_pause_bis", 0):
+            return 0
+        e = dict(self.einst)
+        _ordner, pfad = self._wav_schreiben("dxm_sfox", t0, stueck)
+        aus = self._decoder_lauf([exe, pfad, "750", "50"], pfad, "dxm_sfox", PERIODE)
+        if aus is None:
+            # läuft er dreimal nacheinander nicht, ist etwas kaputt: zehn Minuten Ruhe statt alle 30 s eine Meldung
+            self._sfox_pannen = getattr(self, "_sfox_pannen", 0) + 1
+            if self._sfox_pannen >= 3:
+                self._sfox_pannen = 0
+                self._sfox_pause_bis = time.time() + 600
+                self.log("SuperFox: der Empfänger läuft nicht – zehn Minuten Pause, FT8 läuft weiter.")
+            return 0
+        self._sfox_pannen = 0
+        t_ms = int((t0 % 86400) * 1000)
+        n = 0
+        for zeile in aus.splitlines():
+            m = self.SFOX_ZEILE.match(zeile)
+            if not m:
+                continue
+            try:
+                snr, dt, df = int(m.group(2)), float(m.group(3)), int(m.group(4))
+            except ValueError:
+                continue
+            msg = m.group(5).strip()
+            if msg.startswith("$VERIFY$"):
+                p = self.SFOX_PRUEF.match(msg)
+                if p:
+                    self.melden("sfox_pruefzahl", {"t0": t0, "call": p.group(1), "zahl": p.group(2), "df": df, "snr": snr})
+                continue
+            if not msg:
+                continue
+            d = {"ts": int(t0 * 1000), "snr": max(-25, snr), "snr_roh": float(snr), "dt": round(dt, 2), "dt_roh": dt,
+                 "df": df, "mode": "FT8", "mode_zeichen": "~", "msg": msg, "new": True, "dial": e["dial"], "id": "DXE",
+                 "t_ms": t_ms, "ap": 0, "q": 1.0, "nsync": 0, "art": 0, "low_confidence": False, "decoder": "SFOX",
+                 "sfox": True}
+            n += 1
+            self.melden("eigen_decode", d)
+        return n
 
     def _fehlt(self, mode, was):
         """Decoder nicht da: einmal ins Protokoll; als Fehler in der Statuszeile nur für die eingestellte Betriebsart."""

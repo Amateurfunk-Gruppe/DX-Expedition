@@ -5,6 +5,8 @@ Empfänger: ton(int16-Werte bei 12000 Hz) aufrufen, so oft etwas da ist; zurück
 Sendesignale: float32 bei 48000 Hz, Amplitude 1.
 
 PSK31: 31,25 Baud, zweiphasig, Zeichen im Varicode (Peter Martinez, G3PLX). Phasensprung = 0, keiner = 1.
+PSK63 und PSK125: dasselbe Verfahren mit doppeltem und vierfachem Tempo (62,5 und 125 Baud) – entsprechend
+       breiter (etwa 125 und 250 Hz) und mit 3 bzw. 6 dB weniger Reichweite, dafür schreibt es schneller.
 RTTY:  45,45 Baud, 170 Hz Shift, fünf Bit (Baudot/ITA2), ein Startbit, anderthalb Stoppbits. Im oberen Seitenband
        (USB) liegt der Ruheton (Mark) oben – so, wie es auf Kurzwelle üblich ist.
 """
@@ -80,12 +82,13 @@ class _Mischer:
 
 # --------------------------------------------------------------------------- PSK31
 PSK_BAUD = 31.25
-_PSK_SPS = 16                   # Werte je Zeichenschritt nach dem Verdünnen (500 Hz)
+PSK_TEMPO = {"PSK31": 31.25, "PSK63": 62.5, "PSK125": 125.0}       # Betriebsart -> Baud
+_PSK_SPS = 16                   # Werte je Zeichenschritt nach dem Verdünnen (PSK31: 500 Hz)
 
 
-def _psk_filter():
+def _psk_filter(baud=PSK_BAUD):
     """Bestes Empfangsfilter für den Kosinus-Impuls: kleinstes Rauschen, ohne dass benachbarte Schritte stören."""
-    t = RATE_RX / PSK_BAUD      # 384 Werte je Schritt
+    t = RATE_RX / baud          # PSK31: 384 Werte je Schritt
     n = int(4 * t)
     zeit = (np.arange(n) - (n - 1) / 2.0) / t
 
@@ -98,20 +101,27 @@ def _psk_filter():
 
 
 class PskEmpfang:
-    """PSK31-Empfänger für ein Signal. f: Mittenfrequenz im Ton (Hz)."""
+    """PSK-Empfänger für ein Signal. f: Mittenfrequenz im Ton (Hz); baud: 31,25 (PSK31), 62,5 (PSK63) oder 125 (PSK125)."""
 
-    def __init__(self, f=1500.0, nachziehen=True, sperre=30):
+    def __init__(self, f=1500.0, nachziehen=True, sperre=30, baud=PSK_BAUD):
         self.f_soll = float(f)
         self.f = float(f)
         self.nachziehen = nachziehen
         self.sperre = sperre            # Rauschsperre 0–100 (Vergleich mit guete)
         self.guete = 0.0                # 0–100
-        self._m = _Mischer(_psk_filter(), RATE_RX // (int(PSK_BAUD * _PSK_SPS)))
+        self.baud = float(baud)
+        self._mal = int(round(self.baud / PSK_BAUD))    # 1, 2 oder 4: um so viel schneller und breiter als PSK31
+        # Güte: über mehr Schritte mitteln, je schneller es geht – sonst öffnet die Rauschsperre bei doppelt und
+        # viermal so vielen Schritten je Sekunde entsprechend öfter aus dem Rauschen heraus (PSK31: unverändert 0,05)
+        self._glatt = 0.05 / self._mal ** 0.25
+        self._m = _Mischer(_psk_filter(self.baud), RATE_RX // (int(self.baud * _PSK_SPS)))
         self._z = np.zeros(0, dtype=np.complex64)
         self._t = float(_PSK_SPS)       # Stelle des nächsten Zeichenschritts in _z
         self._takt = 0j
         self._alt = 0j
         self._q = 0.0
+        self._pegel = 0.0               # mittlere Leistung der letzten Schritte
+        self._tief = 0                  # Schritte in Folge mit eingebrochener Leistung
         self._bits = ""
         self._bytes = bytearray()
         self._wart = []                 # Zeichen, solange die Güte noch steigt
@@ -122,7 +132,7 @@ class PskEmpfang:
     def frequenz(self, f):
         if abs(f - self.f_soll) > 0.01:
             nz, sp = self.nachziehen, self.sperre
-            self.__init__(f, nz, sp)
+            self.__init__(f, nz, sp, self.baud)
 
     def ton(self, x):
         x = np.asarray(x, dtype=np.float32) / 32768.0
@@ -167,11 +177,18 @@ class PskEmpfang:
             self._q *= 0.95
             return self._sperre_pruefen("")
         win = float(np.angle(d * d)) / 2.0          # Abweichung von 0 bzw. 180 Grad
-        self._q = 0.95 * self._q + 0.05 * math.cos(2 * win)
+        self._tief = self._tief + 1 if a < 0.05 * self._pegel else 0
+        if self._tief >= 2:
+            # Die Leistung bricht um mehr als 13 dB ein und bleibt unten: Die Sendung ist zu Ende. Güte rasch herunter –
+            # sonst schreibt die noch offene Rauschsperre einige Zeichen aus dem Rauschen hinterher.
+            self._q *= 0.75
+        else:
+            self._q = (1 - self._glatt) * self._q + self._glatt * math.cos(2 * win)
+        self._pegel += (a - self._pegel) * (0.02 if a < self._pegel else 0.1)
         self.guete = max(0.0, min(100.0, 100.0 * self._q))
         if self.nachziehen and self._offen:
-            ab = win / (2 * math.pi) * PSK_BAUD
-            self.f = max(self.f_soll - 40, min(self.f_soll + 40, self.f + 0.03 * ab))
+            ab = win / (2 * math.pi) * self.baud
+            self.f = max(self.f_soll - 40, min(self.f_soll + 40, self.f + 0.03 * ab / self._mal))
         bit = "1" if d.real > 0 else "0"
         self._bits += bit
         neu = ""
@@ -231,13 +248,15 @@ class PskEmpfang:
         self._suche = self._suche[4:]
         n = np.arange(len(y))
         b = y * np.exp(-2j * np.pi * self.f_soll / RATE_RX * n)
-        b = b[:len(b) // 60 * 60].reshape(-1, 60).mean(axis=1)      # 200 Hz
+        k = 60 // self._mal                         # PSK31: auf 200 Hz verdünnen; die schnelleren sind breiter
+        rate = RATE_RX / float(k)
+        b = b[:len(b) // k * k].reshape(-1, k).mean(axis=1)
         sp = np.fft.fft(b)
-        fr = np.fft.fftfreq(len(b), 1 / 200.0)
-        sp[np.abs(fr) > 55] = 0
+        fr = np.fft.fftfreq(len(b), 1 / rate)
+        sp[np.abs(fr) > 25 + 30 * self._mal] = 0    # Signalbreite und die ±30 Hz, in denen gesucht wird
         q = np.fft.ifft(sp) ** 2
-        s = np.abs(np.fft.fft(q * np.hanning(len(q)), 1024))
-        fr = np.fft.fftfreq(1024, 1 / 200.0)
+        s = np.abs(np.fft.fft(q * np.hanning(len(q)), 1024 * self._mal))
+        fr = np.fft.fftfreq(1024 * self._mal, 1 / rate)
         nah = np.abs(fr) <= 60
         k = int(np.argmax(np.where(nah, s, 0)))
         if s[k] > 5.0 * np.median(s[nah]):
@@ -246,10 +265,11 @@ class PskEmpfang:
                 self.f = self.f_soll + float(df)
 
 
-def psk_welle(text, f0, rate=RATE_TX):
-    """Sendesignal PSK31: eine Sekunde Phasensprünge, der Text, eine Sekunde ruhiger Träger."""
-    bits = "0" * 32 + "".join(VARICODE[ord(c)] + "00" for c in ohne_umlaute(text)) + "1" * 32
-    n = int(round(rate / PSK_BAUD))
+def psk_welle(text, f0, rate=RATE_TX, baud=PSK_BAUD):
+    """Sendesignal PSK31/63/125: eine Sekunde Phasensprünge, der Text, eine Sekunde ruhiger Träger."""
+    vor = int(round(32 * baud / PSK_BAUD))
+    bits = "0" * vor + "".join(VARICODE[ord(c)] + "00" for c in ohne_umlaute(text)) + "1" * vor
+    n = int(round(rate / baud))
     v = np.cumprod([1.0] + [-1.0 if b == "0" else 1.0 for b in bits])
     k = np.arange(n) / n
     hin = 0.5 * (1 - np.cos(np.pi * k))
