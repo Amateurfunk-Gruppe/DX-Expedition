@@ -217,6 +217,11 @@ class SendeSteuerung:
         self.qso = None
         self._anrufer = []                 # Antworten auf mein CQ in der letzten Periode
         self._geloggt = set()
+        self._log_merk = {}                     # Grundrufzeichen -> eben geloggtes QSO (_log_merken)
+        self._rr73_nach = None                  # RR73, das eine schon geloggte Station noch einmal bekommt
+        self._tx_nach = None                    # … und das gerade hinausgeht (Rufzeichen)
+        self._tx_nach_wunsch = None             # … bzw. in die laufende Sendung getauscht werden soll
+        self._nach_per = None                   # Periode, in der zuletzt eines hinausging
         self._gesendet = []                     # (Zeit, Nachricht, Dial, Tx-Frequenz) – für „QSO nachtragen“
         # Knöpfe
         gruen = ("QPushButton {background-color: #16a34a; color: #ffffff; font-weight: bold; border: 1px solid #0f6b31;"
@@ -1288,6 +1293,8 @@ class SendeSteuerung:
           dann geht es gleich mit CQ weiter.
         Habe ich die Station selbst angerufen und wartet niemand, ist danach immer Schluss (wie WSJT-X): von selbst
         beginnt das Programm kein CQ. Liefert True, wenn weiter gesendet wird.
+        Steht noch ein RR73 an, das eine schon geloggte Station noch einmal bekommt (_rapport_nach_log), bleibt Tx
+        dafür an wie für einen Wartenden – danach geht Tx aus.
         Der Wartende wird nicht hier übernommen, sondern im Takt danach: Wer _qso_ende ruft, loggt oft erst danach
         das eben beendete QSO – bis dahin muss self.qso das alte bleiben."""
         q = getattr(self, "qso", None) or {}
@@ -1305,8 +1312,10 @@ class SendeSteuerung:
         auto = getattr(jagd, "auto", None) if jagd is not None else None
         auto_cq = bool(auto is not None and q and auto.cq_weiter(q.get("call", "")))
         cq_weiter = cq_weiter or auto_cq
-        weiter = cq_weiter or wartet
-        self._nur_wartende = wartet and not cq_weiter
+        nach = self._rr73_nach_offen()
+        weiter = cq_weiter or wartet or nach
+        self._nur_wartende = (wartet or nach) and not cq_weiter
+        self._nur_nach = nach and not wartet and not cq_weiter
         self._rr73_mal = 0
         q.pop("rrr_mal", None)
         self._naechste(6)
@@ -1340,15 +1349,18 @@ class SendeSteuerung:
         return self.dxCallEntry.text().strip().upper() if self.ntx != 6 else ""
 
     def _warteliste_leer(self):
-        """Tx blieb nach dem QSO nur für die Warteliste an, und dort steht niemand mehr: Tx aus, kein CQ."""
+        """Tx blieb nach dem QSO nur für die Warteliste an, und dort steht niemand mehr: Tx aus, kein CQ.
+        Ebenso, wenn Tx nur noch für ein nachgereichtes RR73 anblieb und es gesendet (oder verfallen) ist."""
+        nur_nach, self._nur_nach = getattr(self, "_nur_nach", False), False
         self._nur_wartende = False
         self.autoButton.setChecked(False)
         try:
             from dxmonitor import log
-            log("Warteliste: niemand wartet mehr – Tx aus")
+            log("RR73 nachgereicht – Tx aus" if nur_nach else "Warteliste: niemand wartet mehr – Tx aus")
         except Exception:
             pass
-        self.status("Auf der Warteliste wartet niemand mehr – Tx aus.", 15000)
+        if not nur_nach:
+            self.status("Auf der Warteliste wartet niemand mehr – Tx aus.", 15000)
 
     def _qso_vorbei(self):
         """Mein 73 bzw. RR73 ist gesendet und das QSO beendet (höchstens 5 Minuten her)?"""
@@ -1361,7 +1373,8 @@ class SendeSteuerung:
         tausch: es folgt gleich etwas anderes (der Gruß mit Tx5 oder das nächste CQ) – in den ersten Sekunden wird es
         in die laufende Sendung getauscht (_tx_tauschen), dann bleibt sie; später wird sie beendet und das Nächste
         geht in meiner nächsten Periode hinaus."""
-        if self.tuneButton.isChecked() or not self.sender.laeuft():
+        if (self.tuneButton.isChecked() or not self.sender.laeuft() or getattr(self, "_tx_nach", None)
+                or getattr(self, "_tx_nach_wunsch", None)):
             return
         msg = str(getattr(self, "_tx_msg", ""))
         if getattr(self, "_tx_ntx", None) != 4 or ";" in msg or not msg.endswith((" RRR", " RR73")):
@@ -1384,6 +1397,7 @@ class SendeSteuerung:
     def _auto_umgeschaltet(self, an):
         self._benutzer()
         self._nur_wartende = False              # Tx neu geschaltet: was jetzt gewählt ist, geht hinaus (auch CQ)
+        self._nur_nach = False
         if an and hasattr(self, "segment_hinweis"):
             self.segment_hinweis(balken=True)   # z. B. JS8 auf der FT8-Frequenz: Hinweis, gesperrt wird nichts
         if an:
@@ -1494,6 +1508,8 @@ class SendeSteuerung:
             return
         if not self.autoButton.isChecked():
             return
+        if self._rr73_nachreichen(per, t, plen, mein_slot):
+            return
         # spätester Sendebeginn: wie bisher 6 s bei FT8, sonst anteilig zur Periode
         if not mein_slot or self._tx_per == per or t > (TX_DAUER if plen == 15 else plen * TX_DAUER / 15.0):
             return
@@ -1504,6 +1520,8 @@ class SendeSteuerung:
             if d:
                 self._anrufer = [d]
             elif getattr(self, "_nur_wartende", False):
+                if self._rr73_nach_offen():
+                    return                      # Tx bleibt noch für das RR73 an, das eine geloggte Station noch einmal bekommt
                 self._warteliste_leer()
                 return
         # Antworten auf mein CQ aus der vorigen Periode auswerten (WS: CQ First/Max Dist/…)
@@ -1515,9 +1533,11 @@ class SendeSteuerung:
                 return
         if self._anrufer:
             self._cq_antwort_waehlen()
-        # Warteliste: statt RR73 die Doppel-Nachricht „A RR73; B <ICH> -08“ – A fertig, B hat seinen Rapport
+        # Warteliste mit Doppel-Nachricht (Menü Werkzeuge, Vorgabe aus): statt RR73 geht „A RR73; B <ICH> -08“ hinaus –
+        # A fertig, B hat seinen Rapport. Ohne sie bekommt A ein einfaches RR73 und B seinen Rapport in der Periode danach.
         weiter_msg = None
-        if self.ntx == 4 and jagd is not None and self._nachricht(4).endswith(" RR73") and not self.kontest():
+        if (self.ntx == 4 and jagd is not None and jagd.doppel_an() and self._nachricht(4).endswith(" RR73")
+                and not self.kontest()):
             from dxm_jagd import dual_moeglich
             a_call = self.dxCallEntry.text().strip().upper()
             if dual_moeglich(a_call):
@@ -1530,13 +1550,19 @@ class SendeSteuerung:
         # die Gegenstation ihren Rapport wiederholt – dann hat sie es nicht gehört (auto_seq zählt neu). Ihre
         # Antwort wird oft erst 1–4 s nach Periodenbeginn dekodiert: so lange warten, nicht blind noch einmal senden.
         if self.ntx == 4 and not weiter_msg and self._nachricht(4).endswith("RR73") and getattr(self, "_rr73_mal", 0) >= 1:
-            self._gewartet_per = per
-            fertig = abs(float(getattr(self, "_dekodiert_t0", -1.0) or -1.0) - (per - 1) * plen) < 0.5
-            if not fertig and t < self.ANTWORT_BIS * plen / 15.0:
-                return                          # noch auf die Dekodierung der vorigen Periode warten
+            # Wartet jemand auf der Warteliste, ist er sofort an der Reihe – ohne die Wartezeit, in der diese Periode
+            # verstriche. Wiederholt der bisherige Partner doch seinen Rapport, bekommt er sein RR73 noch einmal
+            # (_rapport_nach_log), auch wenn schon der Nächste dran ist.
+            wartet = jagd is not None and jagd.wartet()
+            if not wartet:
+                self._gewartet_per = per
+                fertig = abs(float(getattr(self, "_dekodiert_t0", -1.0) or -1.0) - (per - 1) * plen) < 0.5
+                if not fertig and t < self.ANTWORT_BIS * plen / 15.0:
+                    return                      # noch auf die Dekodierung der vorigen Periode warten
             try:
                 from dxmonitor import log
-                log("Auto-Seq: RR73 gesendet, Rapport nicht wiederholt – QSO beendet")
+                log("Auto-Seq: RR73 gesendet – weiter mit der Warteliste" if wartet
+                    else "Auto-Seq: RR73 gesendet, Rapport nicht wiederholt – QSO beendet")
             except Exception:
                 pass
             self._qso_ende()
@@ -1691,6 +1717,13 @@ class SendeSteuerung:
             if getattr(self, "_pause_per", None) == per:
                 self._pause_hinweis(per, plen, t, getattr(self, "_pause_grund", "CQ-Pause"))
                 return
+        # Ein CQ beginnt nicht mitten in der Periode (Tx spät eingeschaltet, eine Pause eben zu Ende): Vorn
+        # abgeschnitten wäre es kaum zu lesen. Es geht vollständig in meiner nächsten Periode hinaus. Die Antwort an
+        # einen Anrufer beginnt weiter sofort (oben: _cq_antwort_waehlen hat dann schon Tx2 gewählt).
+        if (self.ntx == 6 and t > self.SPAET_BIS * plen / 15.0
+                and getattr(self, "mode", "FT8") not in self.CQ_SPAET_ERLAUBT):
+            self._warum("Das CQ beginnt mit deiner nächsten Periode – jetzt ginge nur noch ein Rest hinaus.")
+            return
         # Sperre für CQ DX: ruft die Gegenstation gerade CQ DX aus meinem Kontinent, nicht anrufen – egal,
         # wie sie ins Feld DX Call kam (Doppelklick, Karte, von Hand). Tx aus, Hinweis im Fenster Rx-Frequenz.
         if self.ntx in (1, 2) and not weiter_msg:
@@ -1787,7 +1820,14 @@ class SendeSteuerung:
     # (m_restart). Bis 2 s nach Periodenbeginn (FT8) – dann fehlen erst die ersten Symbole, und die
     # gehören zur Costas-Folge, die in jeder Nachricht gleich ist. Später bliebe ein Mischsignal.
     TAUSCH_BIS = 2.0
-    SPAET_BIS = 2.5                         # nach dem Warten auf eine Antwort: später beginnt in der Periode nichts mehr
+    SPAET_BIS = 2.5                         # nach dem Warten auf eine Antwort: später beginnt in der Periode nichts mehr;
+                                            # ein CQ beginnt nie später (siehe _tx_takt)
+    # Bake (eigener Takt) und MSK144 (die Nachricht läuft die ganze Periode in Wiederholung): ein später Beginn schadet nicht
+    CQ_SPAET_ERLAUBT = ("WSPR", "FST4W", "MSK144")
+    # Eine schon geloggte Station wiederholt ihren R-Rapport – mein RR73 kam bei ihr nicht an (_rapport_nach_log):
+    NACH_LOG_S = 600                        # so lange nach dem Loggen gilt die Wiederholung noch diesem QSO (Sekunden)
+    RR73_NACH_MAX = 3                       # so oft bekommt sie ihr RR73 noch einmal, wenn schon der Nächste dran ist
+    RR73_NACH_S = 45.0                      # so lange nach ihrer Wiederholung geht es noch hinaus (Sekunden bei 15 s)
     AUSWAHL_BIS = 2.0                       # so lange wartet die Wahl unter mehreren Anrufern auf die letzten Dekodierungen
     # Nach meinem RR73 (bzw. dem letzten RRR) wird auf die Dekodierung seiner Periode gewartet, bevor entschieden wird.
     # Der Decoder ist je nach Rechner und Bandbelegung erst 1–7 s nach Periodenbeginn fertig; gesendet wird in der
@@ -1880,6 +1920,10 @@ class SendeSteuerung:
     def _tx_tauschen(self, per, t, plen):
         if self.tuneButton.isChecked() or getattr(self, "_tx_per", None) != per or not self.autoButton.isChecked():
             return
+        if getattr(self, "_tx_nach", None) or getattr(self, "_tx_nach_wunsch", None):
+            return                              # ein nachgereichtes RR73 läuft (oder wird gerade getauscht): es bleibt stehen
+        if self._rr73_nach_tauschen(per, t, plen):
+            return
         if getattr(self, "_tx_ntx", None) in (None, self.ntx) or getattr(self, "_tausch_per", None) == per:
             return
         if t > self.TAUSCH_BIS * plen / 15.0 or getattr(self, "mode", "FT8") in ("WSPR", "FST4W"):
@@ -1889,6 +1933,8 @@ class SendeSteuerung:
             jagd = getattr(self, "jagd", None)
             d = jagd.naechster() if jagd is not None else None
             if not d:
+                if self._rr73_nach_offen():
+                    return                      # Tx bleibt noch für das nachzureichende RR73 an
                 self.sender.anhalten()
                 self._warteliste_leer()
                 return
@@ -1909,6 +1955,8 @@ class SendeSteuerung:
 
     def _tx_gewechselt(self, gesendet):
         """Nachricht im laufenden Durchgang getauscht: Tx-Zeile wie WSJT-X neu schreiben, Gesendetes ersetzen."""
+        if getattr(self, "_tx_nach_wunsch", None):
+            self._tx_nach, self._tx_nach_wunsch = self._tx_nach_wunsch, None    # das nachgereichte RR73 läuft jetzt
         self._tx_msg_gesendet = gesendet
         self._rapport_gesendet(gesendet)
         if self._gesendet:
@@ -2056,12 +2104,20 @@ class SendeSteuerung:
             return self._frei_tx_ende(abgebrochen)
         if getattr(self, "mode", "FT8") == "JS8":
             return self._js8_tx_ende(abgebrochen)
+        nach, self._tx_nach = getattr(self, "_tx_nach", None), None
+        wunsch, self._tx_nach_wunsch = getattr(self, "_tx_nach_wunsch", None), None
+        if wunsch:
+            merk = self._log_merk.get(basis_call(wunsch))
+            if merk:
+                merk["nach"] = max(0, merk["nach"] - 1)     # der Tausch kam zu spät – es ging die alte Nachricht hinaus
         if getattr(self, "_tx_neu", False):
             self._tx_neu = False
             self._tx_per = None                 # gleich mit der neuen Nachricht weiter
             return
         if abgebrochen:
             return
+        if nach:
+            return                              # nachgereichtes RR73: gehört nicht zum laufenden QSO, geloggt ist es schon
         w = _woerter(gesendet)
         letzte = w[-1] if w else ""
         lq = getattr(self, "mode", "FT8") == "LQ8"
@@ -2154,6 +2210,10 @@ class SendeSteuerung:
             return
         his = w[1]
         rest = w[2] if len(w) > 2 else ""
+        if self._log_merk and rest != "RR73" and (rest == "" or GRID4_RE.match(rest) or RPT_RE.match(rest)):
+            # er ruft mich neu an bzw. antwortet auf meinen Anruf: ein neues QSO – was zum eben geloggten gemerkt war
+            # (_log_merken), gilt nicht mehr
+            self._log_merk.pop(basis_call(his), None)
         dx = self.dxCallEntry.text().strip().upper()
         # wie WSJT-X über das Grundrufzeichen vergleichen: HC1MD/2 im DX-Feld passt zu <HC1MD/2> und HC1MD
         if dx and his != dx and basis_call(his) == basis_call(dx):
@@ -2166,6 +2226,8 @@ class SendeSteuerung:
         if not ka:
             self._kontest_hinweis(his, kx)
             kx = None
+            if RRPT_RE.match(rest):
+                self._rapport_nach_log(his, rest[1:], d, dx)    # schon geloggt und wiederholt seinen Rapport?
         if his == dx and kx:
             if self.qso is None or self.qso["call"] != his:
                 self._qso_beginnen()
@@ -2176,6 +2238,8 @@ class SendeSteuerung:
                 self._qso_beginnen()
             if self.qso:
                 self.qso["rst_rcvd"] = rest[1:] if RRPT_RE.match(rest) else rest
+                # in welchen Perioden welcher Wert kam – für die Berichtigung nach dem Loggen (_rapport_nach_log)
+                self.qso.setdefault("rcvd_zahl", {}).setdefault(self.qso["rst_rcvd"], set()).add(int(d.get("ts", 0)))
         # Gegenstation wünscht 73 (RR73 oder 73): sofort ins Logbuch – auch ohne Auto-Seq
         if his == dx and rest in ("RR73", "73") and self.E.m.get("Log73", True):
             if self.qso is None or self.qso["call"] != his:
@@ -2575,6 +2639,7 @@ class SendeSteuerung:
             return
         if self._adif_schreiben(rec):
             self._geloggt.add(call)
+            self._log_merken(call, rec, q, von_hand=bool(frage), kontest=bool(ka))
             self.status("QSO mit %s geloggt." % call, 8000)
             self._log_zeile(rec)
             self._kontest_weiterzaehlen(nummer_x)
@@ -2586,6 +2651,187 @@ class SendeSteuerung:
         if sb is None or not nummer_x or int(nummer_x) != sb.value():
             return
         sb.setValue(min(7999, sb.value() + 1))
+
+    # ---------- nach dem Loggen: die Gegenstation wiederholt ihren Rapport ----------
+    def _log_merken(self, call, rec, q, von_hand=False, kontest=False):
+        """Das QSO steht im Logbuch. Wiederholt die Station danach ihren R-Rapport, ist mein RR73 bei ihr nicht
+        angekommen: dafür merken, was eingetragen wurde und in welchen Perioden welcher Rapport von ihr kam."""
+        zahl = {}
+        if q.get("call") == call:
+            zahl = {k: set(v) for k, v in (q.get("rcvd_zahl") or {}).items()}
+        self._log_merk[basis_call(call)] = {"call": call, "rec": rec, "t": time.time(), "nach": 0, "zahl": zahl,
+                                            "mode": getattr(self, "mode", "FT8"), "hand": von_hand, "kontest": kontest}
+        if len(self._log_merk) > 40:
+            alt = sorted(self._log_merk, key=lambda c: self._log_merk[c]["t"])[:len(self._log_merk) - 40]
+            for c in alt:
+                del self._log_merk[c]
+
+    def tx4_text(self, dx):
+        """Die Nachricht Tx4 („… RR73“ bzw. „… RRR“) für ein beliebiges Rufzeichen – so, wie genStdMsgs sie für die
+        Gegenstation im Feld DX Call baut (Sonder-Rufzeichen als <Hash>)."""
+        my = self.my_call
+        dx = (dx or "").strip().upper()
+        if not my or not dx:
+            return ""
+        mode = getattr(self, "mode", "FT8")
+        rr = "RR73" if self.E.m.get("TxRR73", True) and mode not in ("JT65", "JT9", "JT4") else "RRR"
+        text = "%s %s %s" % (dx, my, rr)
+        if mode in ("FT8", "FT4", "FT2", "MSK144", "FST4", "Q65"):
+            b_my, b_his = std_call(my), std_call(dx)
+            if not b_his and b_my:
+                text = "%s <%s> %s" % (dx, my, rr)
+            elif b_his and not b_my:
+                text = "<%s> %s %s" % (dx, my, rr)
+            elif not b_his and not b_my:
+                text = ("<%s> %s %s" % (dx, my, rr)) if self.cb_bereich else "%s %s %s" % (basis_call(dx), basis_call(my), rr)
+        return freitext_kuerzen(text)
+
+    def _rapport_nach_log(self, his, wert, d, dx):
+        """auto_seq: his sendet „R + Rapport“ an mich. Steht das QSO mit ihm seit Kurzem im Logbuch, hat er mein RR73
+        nicht gehört.
+        - Anderer Rapport als im Logbuch: Der Eintrag wird berichtigt, wenn der neue Wert mindestens so oft kam wie der
+          eingetragene (gezählt je Periode – eine einzelne Falschdekodierung überstimmt keinen zweimal gehörten Wert).
+        - Ist inzwischen eine andere Station an der Reihe (Warteliste, AutoCall, Doppelklick), bekommt er sein RR73
+          trotzdem noch einmal: in meiner nächsten freien Periode, höchstens RR73_NACH_MAX-mal (_rr73_nachreichen).
+          Ist er noch die Gegenstation im Feld DX Call, sendet Auto-Seq das RR73 wie bisher selbst noch einmal."""
+        merk = self._log_merk.get(basis_call(his))
+        if (not merk or merk.get("kontest") or time.time() - merk["t"] > self.NACH_LOG_S
+                or merk["mode"] != getattr(self, "mode", "FT8")):
+            return
+        try:
+            from dxmonitor import band_of, log
+            band = "11m" if ist_cb(self.dial) else band_of(int(self.dial)).lower()
+        except Exception:
+            return
+        rec = merk["rec"]
+        if rec.get("BAND", "") != band:
+            return
+        zahl = merk["zahl"]
+        zahl.setdefault(wert, set()).add(int(d.get("ts", 0)))
+        alt = rec.get("RST_RCVD", "")
+        if wert != alt and not merk.get("hand") and len(zahl[wert]) >= len(zahl.get(alt, ())):
+            try:
+                if self.log_berichtigen(rec, {"RST_RCVD": wert}):
+                    self._log_berichtigt_zeile(rec, alt)
+            except Exception as e:
+                log("Logbuch: Eintrag %s nicht berichtigt (%s)" % (rec.get("CALL", ""), e))
+        if his == dx or not self.cbAutoSeq.isChecked() or merk["nach"] >= self.RR73_NACH_MAX:
+            return
+        plen = float(getattr(self, "TRperiod", PERIODE) or PERIODE)
+        self._rr73_nach = {"call": merk["call"], "t": dxm_zeit.jetzt(),
+                           "gerade": int(round(d.get("ts", 0) / 1000.0 / plen)) % 2 == 0}
+        log("Auto-Seq: %s wiederholt seinen Rapport (%s), steht aber schon im Logbuch – RR73 geht noch einmal hinaus"
+            % (merk["call"], d.get("msg", "")))
+
+    def _log_berichtigt_zeile(self, rec, alt):
+        """Im Fenster Rx-Frequenz eine grüne Zeile wie „✔ Logbuch …“: der Eintrag wurde berichtigt."""
+        self.status("Logbuch berichtigt: %s hat %s gesendet (eingetragen war %s)."
+                    % (rec["CALL"], rec.get("RST_RCVD", ""), alt or "–"), 15000)
+        try:
+            from PyQt5.QtGui import QColor
+            text = "  ✔ Logbuch berichtigt: %s · empfangen %s statt %s" % (rec["CALL"], rec.get("RST_RCVD", ""), alt or "–")
+            self.decodedTextBrowser2.insertText(text, QColor("#16a34a"), QColor("#ffffff"))
+            self.decodedTextBrowser2.ensureCursorVisible()
+        except Exception as e:
+            self.status("Logzeile: %s" % e)
+
+    def _rr73_nach_offen(self):
+        """Steht ein RR73 zum Nachreichen an, das noch nicht verfallen ist?"""
+        n = getattr(self, "_rr73_nach", None)
+        if not n:
+            return False
+        plen = float(getattr(self, "TRperiod", PERIODE) or PERIODE)
+        if (dxm_zeit.jetzt() - n["t"] > self.RR73_NACH_S * plen / 15.0 or self.hound_an() or self.kontest()
+                or getattr(self, "mode", "FT8") in ("WSPR", "FST4W", "LQ8", "JS8")):
+            self._rr73_nach = None              # zu alt: wiederholt er noch einmal, ist er wieder dran
+            return False
+        return True
+
+    def _rr73_nach_gueltig(self, per):
+        """Das anstehende RR73, wenn es in dieser Periode hinausgehen kann (er hört dann) – sonst None."""
+        if not self._rr73_nach_offen() or (per % 2 == 0) == self._rr73_nach["gerade"]:
+            return None                         # nichts offen – oder in dieser Periode sendet er selbst
+        return self._rr73_nach
+
+    def _nach_abwechseln(self, per):
+        """Läuft ein Anruf oder ein QSO mit einer anderen Station, geht nicht in zwei eigenen Perioden hintereinander
+        ein nachgereichtes RR73 hinaus: dazwischen ist die jetzige Gegenstation an der Reihe. Sonst bliebe sie bis zu
+        drei Durchgänge ohne Antwort, wenn die geloggte Station mich gar nicht mehr hört."""
+        return self.ntx in (1, 2, 3) and getattr(self, "_nach_per", None) == per - 2
+
+    def _rr73_nachreichen(self, per, t, plen, mein_slot):
+        """Sendetakt: Eine schon geloggte Station hat ihren Rapport wiederholt, während eine andere an der Reihe ist.
+        Sie bekommt ihr RR73 noch einmal – in der Periode, in der sie hört. Ein fälliges RR73 bzw. 73 an die jetzige
+        Gegenstation geht vor (ist mein RR73 an sie schon hinaus und ich warte nur, ob sie wiederholt, ist die Periode
+        frei). In der Sendeperiode der jetzigen Gegenstation wird nur gesendet, solange mit ihr noch kein QSO läuft
+        (CQ oder Anruf). Die Nachricht zählt nicht zum laufenden QSO. Liefert True, wenn sie hinausgeht."""
+        n = self._rr73_nach_gueltig(per)
+        if not n or self._tx_per == per or t > self.SPAET_BIS * plen / 15.0:
+            return False
+        if mein_slot and (self.ntx == 5 or (self.ntx == 4 and getattr(self, "_rr73_mal", 0) < 1)):
+            return False
+        if not mein_slot and self.ntx not in (1, 6):
+            return False
+        if self._nach_abwechseln(per):
+            return False
+        msg = self.tx4_text(n["call"])
+        merk = self._log_merk.get(basis_call(n["call"]))
+        self._rr73_nach = None
+        if not msg or not merk:
+            return False
+        merk["nach"] += 1
+        self._nach_per = per
+        self._tx_per = per
+        self._tx_msg = msg
+        self._tx_ntx = self.ntx
+        self._tx_nach = n["call"]
+        try:
+            from dxmonitor import log
+            log("Tx4 nachgereicht (%d/%d): %s" % (merk["nach"], self.RR73_NACH_MAX, msg))
+        except Exception:
+            pass
+        self.status("%s hat seinen Rapport wiederholt – RR73 geht noch einmal hinaus." % n["call"], 10000)
+        self.sender.senden(msg, float(self._split_vorbereiten()), per * plen,
+                           getattr(self, "mode", "FT8"), plen, getattr(self, "submode", 0))
+        return True
+
+    def _rr73_nach_tauschen(self, per, t, plen):
+        """Die Wiederholung kam erst, als mein Durchgang schon lief: in den ersten Sekunden wird das RR73 in die laufende
+        Sendung getauscht (wie _tx_tauschen). Ein laufendes RR73 oder 73 an die jetzige Gegenstation bleibt stehen –
+        außer, ihr QSO ist eben zu Ende gegangen (ihr 73 kam): dann wird es nicht mehr gebraucht."""
+        n = self._rr73_nach_gueltig(per)
+        if not n or getattr(self, "_tausch_per", None) == per or t > self.TAUSCH_BIS * plen / 15.0:
+            return False
+        if getattr(self, "_tx_ntx", None) in (4, 5) and self.ntx in (4, 5):
+            return False                        # das läuft für die jetzige Gegenstation und wird gebraucht
+        if self._nach_abwechseln(per):
+            return False
+        msg = self.tx4_text(n["call"])
+        merk = self._log_merk.get(basis_call(n["call"]))
+        if not msg or not merk:
+            self._rr73_nach = None
+            return False
+        self._tausch_per = per
+        self._tx_nach_wunsch = n["call"]        # _tx_gewechselt bestätigt den Tausch, sonst räumt _tx_ende auf
+        if not self.sender.wechseln(msg, float(self.TxFreqSpinBox.value() - self._split_xit()),
+                                    (self.TAUSCH_BIS + 0.4) * plen / 15.0):
+            self._tx_nach_wunsch = None
+            return False                        # ließ sich nicht tauschen: es geht in meiner nächsten Periode hinaus
+        self._rr73_nach = None
+        merk["nach"] += 1
+        self._nach_per = per
+        if str(getattr(self, "_tx_msg", "")).startswith("CQ "):
+            self._cq_wart = 0                   # das begonnene CQ ist ersetzt: danach keine CQ-Pause
+            self._cq_pause_anzeige()
+        self._tx_msg = msg
+        try:
+            from dxmonitor import log
+            log("Tx4 nachgereicht (%d/%d), %.1f s nach Periodenbeginn in die laufende Sendung getauscht: %s"
+                % (merk["nach"], self.RR73_NACH_MAX, t, msg))
+        except Exception:
+            pass
+        self.status("%s hat seinen Rapport wiederholt – RR73 geht noch einmal hinaus." % n["call"], 10000)
+        return True
 
     # ---------- QSO aus dem Empfangenen zusammensetzen (zum Nachtragen ins Logbuch) ----------
     def qso_rekonstruieren(self, call, bis=None):

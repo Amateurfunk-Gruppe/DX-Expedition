@@ -23,7 +23,8 @@ Entwickelt von Dietmar, DN9REH. Bis Version 1.3.165 hieß das Programm „WSJT-X
 - A-priori-Dekodierung wie WSJT-X mit DX-Rufzeichen und QSO-Stand, dazu a7 und a8
 - FT8-Mehrkern-Decoder wie WS (schaltbar, nutzt jt9 aus WS/WSJT-X ab 3.0)
 - Beide FT8-Decoder zugleich (schaltbar): eigener und Mehrkern-Decoder dekodieren gemeinsam, jede Nachricht erscheint einmal
-- Warteliste mit Doppel-Nachricht wie DXpeditionen, Wait & Pounce für gesuchte Stationen (Menü Werkzeuge oder Kasten „Automatik“)
+- Warteliste: wer während eines QSOs ruft, ist nach dem RR73 sofort an der Reihe – auf Wunsch mit Doppel-Nachricht wie DXpeditionen; Wait & Pounce für gesuchte Stationen (Menü Werkzeuge oder Kasten „Automatik“)
+- Wiederholt eine schon geloggte Station ihren Rapport, bekommt sie ihr RR73 noch einmal – auch wenn schon die nächste Station an der Reihe ist; ein anderer Rapport berichtigt den Logbucheintrag
 - AutoCall: ruft von selbst Stationen an, die CQ rufen – bei Tx aus und zwischen den eigenen CQ-Rufen; wer einen selbst ruft, geht vor. Mit Filtern und Contest-Schalter (Menü Werkzeuge oder Kasten „Automatik“)
 - Frequenzanzeige mit Ziffernwahl: Klick auf eine Ziffer setzt ein Dreieck darüber, das Mausrad verstellt genau diese Stelle (10 Hz bis 10 MHz)
 - Hound-Betrieb für DX-Expeditionen (Knopf H), auch mit SuperFox: Sendungen der Fox werden gelesen, die Station online geprüft
@@ -48,6 +49,11 @@ Entwickelt von Dietmar, DN9REH. Bis Version 1.3.165 hieß das Programm „WSJT-X
   wird mit dem Auge gelesen – nichts wird dekodiert. Jede Zeile steht zweimal übereinander, eine davon ist immer vollständig.
   Eigene Aussendungen stehen in Rot im Streifen. Gesendet werden Großbuchstaben, Ziffern und Satzzeichen; das Rufzeichen der
   Gegenstation trägt man von Hand in „DX Call“ ein. Mausrad blättert zurück.
+  **Bilder:** Knopf „Bild …“ neben „Leeren“. Weil der Empfänger nur mitschreibt, geht statt Schrift auch eine Grafik
+  hinaus – ein Logo, ein Schriftzug. Das Bild wird auf Streifenhöhe gebracht (6 Punkte, schwarz-weiß); breite, flache
+  Vorlagen kommen am besten. Der Dialog zeigt, wie es beim Empfänger steht, und die Sendezeit (17,5 Spalten je
+  Sekunde, höchstens 60 s); Schwelle und „Hell und Dunkel tauschen“ stellen ein, was geschrieben wird. Auf Wunsch
+  folgt dahinter „DE“ und das eigene Rufzeichen in Schrift. Gesendet wird erst auf „Senden“.
 - **Olivia und Contestia:** Knöpfe OLIVIA und CONT, Menü Modus oder die Auswahl im Schreibfenster; daneben die Spielart (Töne/Bandbreite, z. B. 8/250) –
   beide Stationen brauchen dieselbe. Für sehr schwache und gestörte Signale: Olivia 8/250 wird noch bei rund -11 dB fehlerfrei
   gelesen. Der Text erscheint einige Sekunden verzögert. Die Mitte des Signals liegt üblich 1500 Hz über der Arbeitsfrequenz;
@@ -100,6 +106,14 @@ Entwickelt von Dietmar, DN9REH. Bis Version 1.3.165 hieß das Programm „WSJT-X
   Status an alle. Kein Umsetzer, kein Internet-Anschluss, keine selbsttätigen Aussendungen (auch keine Bestätigungen).
 - **SSTV:** Die Bildart wird an der Kennung erkannt, ohne Kennung am Zeilentakt. Bilder werden im Datenordner unter
   „SSTV“ gespeichert. Zum Senden ein Bild wählen; Text oben und Rufzeichen unten kommen hinein.
+- **Wasserfall-Bild** (Knopf im SSTV-Fenster): ein Bild als Ton senden, sodass es im Wasserfall der Gegenstation
+  erscheint. Jede Bildspalte wird ein Ton (links tief, rechts hoch), jede Bildzeile ein Zeitabschnitt, hell = laut;
+  dekodiert wird nichts. Einstellbar: Sendezeit (5 bis 60 s), Tonbereich (zwischen 300 und 3000 Hz, mindestens
+  500 Hz breit), „Hell und Dunkel tauschen“, Rufzeichen als Schrift unter dem Bild, Laufrichtung des Wasserfalls
+  der Gegenstation. Der Dialog zeigt, wie das Bild im Wasserfall steht; gesendet wird erst auf „Senden“. Das
+  Signal ist so breit wie der Tonbereich – nur dort senden, wo Bildübertragung üblich ist (SSTV-Frequenzen) –
+  und hat hohe Spitzen bei kleiner mittlerer Leistung: nach der Spitze aussteuern, ohne ALC-Ausschlag.
+  Empfangen wird so ein Bild einfach im Ton-Wasserfall.
 - **Logbuch:** JTTY als MODE MFSK mit SUBMODE JTTY (wie WSJT-X), PSK31, PSK63 und PSK125 als PSK mit SUBMODE, RTTY, HELL und SSTV unter ihrem Namen,
   Olivia als OLIVIA mit der Spielart als SUBMODE („OLIVIA 8/250“), Contestia als CONTESTI, MT63 als MT63, MFSK als MFSK mit
   SUBMODE („MFSK16“), THOR als THOR, DominoEX als DOMINO, CW als CW, APRS als PKT.

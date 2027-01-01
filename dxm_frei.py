@@ -18,11 +18,12 @@ import time
 import numpy as np
 
 from PyQt5.QtCore import QObject, QSize, Qt, QTimer, QUrl, pyqtSignal
-from PyQt5.QtGui import (QColor, QDesktopServices, QFont, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap, QTextBlockFormat,
+from PyQt5.QtGui import (QColor, QDesktopServices, QFont, QFontMetrics, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap,
+                         QTextBlockFormat,
                          QTextCharFormat, QTextCursor)
-from PyQt5.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
-                             QListWidgetItem, QPlainTextEdit, QProgressBar, QPushButton, QSizePolicy, QSlider, QSplitter,
-                             QStackedWidget, QVBoxLayout, QWidget)
+from PyQt5.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QGridLayout, QHBoxLayout, QLabel,
+                             QLineEdit, QListWidget, QListWidgetItem, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea,
+                             QSizePolicy, QSlider, QSpinBox, QSplitter, QStackedWidget, QVBoxLayout, QWidget)
 
 import dxm_cw
 import dxm_cw_flaeche
@@ -35,6 +36,7 @@ import dxm_olivia
 import dxm_paket
 import dxm_sstv
 import dxm_textmodem
+import dxm_wfbild
 import dxm_zeit
 from dxm_js8chat import Eingabefeld
 
@@ -526,6 +528,14 @@ class HellStreifen(QWidget):
             self._neue_zeile(False)                 # der Empfang geht in einer eigenen Zeile weiter
             self.update()
 
+    def tx_raster(self, r):
+        """Eigene Aussendung eines Bildes (Raster Spalten × 14)."""
+        r = np.asarray(r, dtype=np.uint8).reshape(-1, dxm_hell.HALB)
+        if len(r):
+            self._anfuegen(list((np.repeat(r, self.REIHEN // dxm_hell.HALB, axis=1) * 255).astype(np.uint8)), True)
+            self._neue_zeile(False)
+            self.update()
+
     def leeren(self):
         self.zeilen, self.zurueck = [], 0
         self.update()
@@ -579,6 +589,286 @@ class HellStreifen(QWidget):
         schritt = 1 if e.angleDelta().y() > 0 else -1
         self.zurueck = max(0, min(len(self.zeilen) - 1, self.zurueck + schritt))
         self.update()
+
+
+def hell_grau(q):
+    """QImage → Feld 12 Zeilen × n Spalten (Helligkeit 0 … 255) in der Größe, in der es in Hell hinausgeht.
+    Durchsichtige Stellen gelten als Papier (weiß)."""
+    q = q.convertToFormat(QImage.Format_ARGB32)
+    grund = QImage(q.size(), QImage.Format_RGB32)
+    grund.fill(QColor(255, 255, 255))
+    p = QPainter(grund)
+    p.drawImage(0, 0, q)
+    p.end()
+    n = dxm_hell.bild_spalten(q.width(), q.height())
+    klein = grund.scaled(n, dxm_hell.BILD_HOEHE, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+    return feld(klein).astype(np.float32).mean(axis=2)
+
+
+def hell_vorschau(r, dunkel=False, punkt=6):
+    """Raster → QImage, wie es beim Empfänger auf dem Streifen steht (vergrößert)."""
+    r = np.asarray(r, dtype=np.uint8).reshape(-1, dxm_hell.HALB)
+    papier, tinte = ((30, 34, 40), (235, 238, 242)) if dunkel else ((250, 248, 240), (20, 20, 20))
+    bild = np.empty((dxm_hell.HALB, max(1, len(r)), 3), dtype=np.uint8)
+    bild[:] = papier
+    if len(r):
+        bild[r.T[::-1].astype(bool)] = tinte
+    q = qbild(bild)
+    return q.scaled(q.width() * punkt, q.height() * punkt // 2, Qt.IgnoreAspectRatio, Qt.FastTransformation)
+
+
+class HellBildDialog(QDialog):
+    """Hellschreiber: ein Bild wählen, ansehen, wie es hinausgeht, und erst dann senden."""
+
+    def __init__(self, eltern, rufzeichen="", dunkel=False, pfad=""):
+        super().__init__(eltern)
+        self.setWindowTitle(dxm_i18n.tr("Hellschreiber: Bild senden"))
+        self.rufzeichen, self.dunkel = (rufzeichen or "").upper(), dunkel
+        self.grau, self.raster, self.pfad = None, None, ""
+        v = QVBoxLayout(self)
+        z = QHBoxLayout()
+        b = QPushButton(dxm_i18n.tr("Bilddatei wählen …"))
+        b.clicked.connect(self._waehlen)
+        z.addWidget(b)
+        self.datei = QLabel(dxm_i18n.tr("noch kein Bild gewählt"))
+        z.addWidget(self.datei, 1)
+        v.addLayout(z)
+        self.bild = QLabel()
+        self.bild.setMinimumSize(560, 56)
+        self.bild.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        self.bild.setToolTip(dxm_i18n.tr("So steht das Bild beim Empfänger auf dem Streifen."))
+        rahmen = QScrollArea()
+        rahmen.setWidget(self.bild)
+        rahmen.setWidgetResizable(True)
+        rahmen.setMinimumHeight(84)
+        rahmen.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        v.addWidget(rahmen)
+        z = QHBoxLayout()
+        z.addWidget(QLabel(dxm_i18n.tr("Schwelle")))
+        self.schwelle = QSlider(Qt.Horizontal)
+        self.schwelle.setRange(1, 254)
+        self.schwelle.setValue(128)
+        self.schwelle.setToolTip(dxm_i18n.tr("Was dunkler ist als die Schwelle, wird geschrieben."))
+        self.schwelle.valueChanged.connect(lambda *_: self._rechnen())
+        z.addWidget(self.schwelle, 1)
+        self.tauschen = QCheckBox(dxm_i18n.tr("Hell und Dunkel tauschen"))
+        self.tauschen.setToolTip(dxm_i18n.tr("Für helle Schrift auf dunklem Grund."))
+        self.tauschen.toggled.connect(lambda *_: self._rechnen())
+        z.addWidget(self.tauschen)
+        v.addLayout(z)
+        self.mit_ruf = QCheckBox(dxm_i18n.tr("Rufzeichen anhängen (DE %s)") % (self.rufzeichen or "…"))
+        self.mit_ruf.setToolTip(dxm_i18n.tr("Hinter dem Bild in Schrift – ein Bild allein nennt die Station nicht."))
+        self.mit_ruf.setChecked(bool(self.rufzeichen))
+        self.mit_ruf.setEnabled(bool(self.rufzeichen))
+        self.mit_ruf.toggled.connect(lambda *_: self._rechnen())
+        v.addWidget(self.mit_ruf)
+        self.stand = QLabel(dxm_i18n.tr("Ein Bild ist in Hell 6 Punkte hoch und schwarz-weiß – breite, flache Vorlagen (Schriftzug, Logo) "
+                                        "kommen am besten."))
+        self.stand.setWordWrap(True)
+        v.addWidget(self.stand)
+        self.knoepfe = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        self.knoepfe.button(QDialogButtonBox.Ok).setText(dxm_i18n.tr("Senden"))
+        self.knoepfe.button(QDialogButtonBox.Cancel).setText(dxm_i18n.tr("Abbrechen"))
+        self.knoepfe.accepted.connect(self.accept)
+        self.knoepfe.rejected.connect(self.reject)
+        v.addWidget(self.knoepfe)
+        self.knoepfe.button(QDialogButtonBox.Ok).setEnabled(False)
+        self.resize(860, self.sizeHint().height())
+        if pfad:
+            self.laden(pfad)
+
+    def _waehlen(self):
+        pfad, _ = QFileDialog.getOpenFileName(self, dxm_i18n.tr("Bild für Hellschreiber"), os.path.dirname(self.pfad),
+                                              dxm_i18n.tr("Bilder (*.png *.jpg *.jpeg *.bmp *.gif)"))
+        if pfad:
+            self.laden(pfad)
+
+    def laden(self, pfad):
+        q = QImage(pfad)
+        if q.isNull() or q.width() < 2 or q.height() < 2:
+            self.grau, self.raster = None, None
+            self.datei.setText(dxm_i18n.tr("Diese Datei lässt sich nicht als Bild lesen."))
+            self.bild.clear()
+            self.knoepfe.button(QDialogButtonBox.Ok).setEnabled(False)
+            return False
+        self.pfad = pfad
+        self.datei.setText("%s  (%d × %d)" % (os.path.basename(pfad), q.width(), q.height()))
+        self.grau = hell_grau(q)
+        self.schwelle.blockSignals(True)
+        self.schwelle.setValue(dxm_hell.schwelle_von(self.grau))
+        self.schwelle.blockSignals(False)
+        self._rechnen()
+        return True
+
+    def _rechnen(self):
+        if self.grau is None:
+            return
+        r = dxm_hell.bild_raster(self.grau, self.schwelle.value(), self.tauschen.isChecked())
+        bild_n = len(r)
+        if self.mit_ruf.isChecked() and self.rufzeichen:
+            r = dxm_hell.mit_text(r, "DE " + self.rufzeichen)
+        self.raster = r
+        q = hell_vorschau(r, self.dunkel)
+        self.bild.setPixmap(QPixmap.fromImage(q))
+        self.bild.setMinimumSize(q.width(), q.height())
+        dauer = dxm_hell.bild_dauer(len(r))
+        leer = not r.any()
+        zu_lang = dauer > dxm_hell.BILD_MAX_S
+        text = dxm_i18n.tr("%d Spalten (Bild %d) · Sendezeit %.1f s") % (len(r), bild_n, dauer)
+        if leer:
+            text += " · " + dxm_i18n.tr("nichts zu schreiben – Schwelle verstellen oder Hell und Dunkel tauschen")
+        elif zu_lang:
+            text += " · " + dxm_i18n.tr("zu lang (höchstens %d s) – bitte ein schmaleres Bild nehmen") % dxm_hell.BILD_MAX_S
+        self.stand.setText(text)
+        self.knoepfe.button(QDialogButtonBox.Ok).setEnabled(not leer and not zu_lang)
+
+
+def wf_bild(q, rufzeichen=""):
+    """Bild fürs Senden im Wasserfall: auf weißem Grund (Durchsichtiges wird Papier), auf Wunsch mit dem Rufzeichen
+    als heller Schrift auf einem dunklen Streifen darunter."""
+    q = q.convertToFormat(QImage.Format_ARGB32)
+    streifen = max(12, int(q.height() * 0.22)) if rufzeichen else 0
+    bild = QImage(q.width(), q.height() + streifen, QImage.Format_RGB32)
+    bild.fill(QColor(255, 255, 255))
+    p = QPainter(bild)
+    p.drawImage(0, 0, q)
+    if rufzeichen:
+        p.fillRect(0, q.height(), q.width(), streifen, QColor(0, 0, 0))
+        f = QFont("Arial")
+        f.setBold(True)
+        f.setPixelSize(max(8, int(streifen * 0.8)))
+        while f.pixelSize() > 8 and QFontMetrics(f).horizontalAdvance(rufzeichen) > q.width() * 0.96:
+            f.setPixelSize(f.pixelSize() - 1)
+        p.setFont(f)
+        p.setPen(QColor(255, 255, 255))
+        p.drawText(0, q.height(), q.width(), streifen, Qt.AlignCenter, rufzeichen)
+    p.end()
+    return bild
+
+
+def wf_grau(bild, spalten, zeilen):
+    """QImage → Feld Zeilen × Spalten (Helligkeit 0 … 255) in der Auflösung, in der es hinausgeht."""
+    klein = bild.scaled(int(spalten), int(zeilen), Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+    return feld(klein).astype(np.float32).mean(axis=2)
+
+
+class WasserfallBildDialog(QDialog):
+    """Wasserfall-Bild: ein Bild wählen, einstellen, ansehen, wie es im Wasserfall steht – und erst dann senden."""
+
+    def __init__(self, eltern, rufzeichen="", einst=None, pfad=""):
+        super().__init__(eltern)
+        self.setWindowTitle(dxm_i18n.tr("Wasserfall-Bild senden"))
+        e = einst if isinstance(einst, dict) else {}
+        self.rufzeichen = (rufzeichen or "").upper()
+        self.quelle, self.grau, self.pfad = None, None, ""
+        v = QVBoxLayout(self)
+        z = QHBoxLayout()
+        b = QPushButton(dxm_i18n.tr("Bilddatei wählen …"))
+        b.clicked.connect(self._waehlen)
+        z.addWidget(b)
+        self.datei = QLabel(dxm_i18n.tr("noch kein Bild gewählt"))
+        z.addWidget(self.datei, 1)
+        v.addLayout(z)
+        self.bild = QLabel()
+        self.bild.setMinimumSize(520, 260)
+        self.bild.setAlignment(Qt.AlignCenter)
+        self.bild.setStyleSheet("background: #000000; border: 1px solid #6b7280;")
+        self.bild.setToolTip(dxm_i18n.tr("So steht das Bild im Wasserfall der Gegenstation: links tiefe, rechts hohe Töne, hell = lauter Ton."))
+        v.addWidget(self.bild, 1)
+        g = QGridLayout()
+        def zahl(von, bis, wert, schritt, einheit):
+            s = QSpinBox()
+            s.setRange(von, bis)
+            s.setSingleStep(schritt)
+            s.setValue(max(von, min(bis, int(wert))))
+            s.setSuffix(" " + einheit)
+            s.valueChanged.connect(lambda *_: self._rechnen())
+            return s
+        self.dauer = zahl(int(dxm_wfbild.DAUER_MIN), int(dxm_wfbild.DAUER_MAX), e.get("dauer", 15), 5, "s")
+        self.f_von = zahl(dxm_wfbild.F_MIN, dxm_wfbild.F_MAX - dxm_wfbild.BREITE_MIN, e.get("von", 500), 100, "Hz")
+        self.f_bis = zahl(dxm_wfbild.F_MIN + dxm_wfbild.BREITE_MIN, dxm_wfbild.F_MAX, e.get("bis", 2500), 100, "Hz")
+        for i, (titel, w) in enumerate(((dxm_i18n.tr("Sendezeit"), self.dauer), (dxm_i18n.tr("Töne von"), self.f_von),
+                                        (dxm_i18n.tr("bis"), self.f_bis))):
+            g.addWidget(QLabel(titel), 0, 2 * i)
+            g.addWidget(w, 0, 2 * i + 1)
+        g.setColumnStretch(6, 1)
+        v.addLayout(g)
+        self.tauschen = QCheckBox(dxm_i18n.tr("Hell und Dunkel tauschen"))
+        self.tauschen.setToolTip(dxm_i18n.tr("Für dunkle Zeichnungen auf hellem Grund: dann wird die Zeichnung gesendet, nicht das Papier."))
+        self.tauschen.setChecked(bool(e.get("tauschen", False)))
+        self.mit_ruf = QCheckBox(dxm_i18n.tr("Rufzeichen unter das Bild (%s)") % (self.rufzeichen or "…"))
+        self.mit_ruf.setToolTip(dxm_i18n.tr("Als Schrift im Bild – ein Bild allein nennt die Station nicht."))
+        self.mit_ruf.setChecked(bool(self.rufzeichen) and bool(e.get("ruf", True)))
+        self.mit_ruf.setEnabled(bool(self.rufzeichen))
+        self.umdrehen = QCheckBox(dxm_i18n.tr("Wasserfall der Gegenstation läuft von unten nach oben"))
+        self.umdrehen.setToolTip(dxm_i18n.tr("Die meisten Wasserfälle laufen von oben nach unten – dafür geht die unterste Bildzeile zuerst hinaus.\n"
+                                            "Mit Haken geht die oberste zuerst hinaus."))
+        self.umdrehen.setChecked(bool(e.get("umdrehen", False)))
+        for w in (self.tauschen, self.mit_ruf, self.umdrehen):
+            w.toggled.connect(lambda *_: self._rechnen())
+            v.addWidget(w)
+        self.stand = QLabel(dxm_i18n.tr("Jede Bildspalte wird ein Ton, jede Bildzeile ein Zeitabschnitt. Das Signal ist so breit wie der gewählte "
+                                        "Tonbereich – bitte nur dort senden, wo Bildübertragung üblich ist (SSTV-Frequenzen)."))
+        self.stand.setWordWrap(True)
+        v.addWidget(self.stand)
+        self.knoepfe = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        self.knoepfe.button(QDialogButtonBox.Ok).setText(dxm_i18n.tr("Senden"))
+        self.knoepfe.button(QDialogButtonBox.Cancel).setText(dxm_i18n.tr("Abbrechen"))
+        self.knoepfe.accepted.connect(self.accept)
+        self.knoepfe.rejected.connect(self.reject)
+        v.addWidget(self.knoepfe)
+        self.knoepfe.button(QDialogButtonBox.Ok).setEnabled(False)
+        self.resize(640, self.sizeHint().height())
+        if pfad:
+            self.laden(pfad)
+
+    def einstellungen(self):
+        return {"dauer": self.dauer.value(), "von": self.f_von.value(), "bis": self.f_bis.value(),
+                "tauschen": self.tauschen.isChecked(), "ruf": self.mit_ruf.isChecked(), "umdrehen": self.umdrehen.isChecked()}
+
+    def _waehlen(self):
+        pfad, _ = QFileDialog.getOpenFileName(self, dxm_i18n.tr("Bild für den Wasserfall"), os.path.dirname(self.pfad),
+                                              dxm_i18n.tr("Bilder (*.png *.jpg *.jpeg *.bmp *.gif)"))
+        if pfad:
+            self.laden(pfad)
+
+    def laden(self, pfad):
+        q = QImage(pfad)
+        if q.isNull() or q.width() < 8 or q.height() < 4:
+            self.quelle, self.grau = None, None
+            self.datei.setText(dxm_i18n.tr("Diese Datei lässt sich nicht als Bild lesen."))
+            self.bild.clear()
+            self.knoepfe.button(QDialogButtonBox.Ok).setEnabled(False)
+            return False
+        self.pfad, self.quelle = pfad, q
+        self.datei.setText("%s  (%d × %d)" % (os.path.basename(pfad), q.width(), q.height()))
+        self._rechnen()
+        return True
+
+    def _rechnen(self):
+        if self.quelle is None:
+            return
+        von, bis = self.f_von.value(), self.f_bis.value()
+        ok = bis - von >= dxm_wfbild.BREITE_MIN
+        bild = wf_bild(self.quelle, self.rufzeichen if self.mit_ruf.isChecked() else "")
+        spalten, zeilen = dxm_wfbild.plan(bild.width(), bild.height(), self.dauer.value(), von, max(bis, von + dxm_wfbild.BREITE_MIN))
+        self.grau = wf_grau(bild, spalten, zeilen)
+        a = dxm_wfbild.pegel(self.grau, self.tauschen.isChecked())
+        leer = not a.any()
+        # Vorschau: so, wie ein Wasserfall die Pegel zeigt (gleichmäßig in dB)
+        hell = np.where(a > 0, 1.0 + 20.0 * np.log10(np.maximum(a, 1e-6)) / dxm_wfbild.UMFANG, 0.0)
+        v = (np.clip(hell, 0.0, 1.0) * 255).astype(np.uint8)
+        q = qbild(np.repeat(v[:, :, None], 3, axis=2))
+        self.bild.setPixmap(QPixmap.fromImage(q).scaled(self.bild.width() - 4, self.bild.height() - 4, Qt.KeepAspectRatio,
+                                                        Qt.SmoothTransformation))
+        text = dxm_i18n.tr("%d × %d Bildpunkte · Sendezeit %d s · Töne %d bis %d Hz (%d Hz breit)") % (
+            spalten, zeilen, self.dauer.value(), von, bis, bis - von)
+        if not ok:
+            text += " · " + dxm_i18n.tr("der Tonbereich muss mindestens %d Hz breit sein") % dxm_wfbild.BREITE_MIN
+        elif leer:
+            text += " · " + dxm_i18n.tr("nichts zu senden – das Bild ist schwarz (Hell und Dunkel tauschen?)")
+        self.stand.setText(text)
+        self.knoepfe.button(QDialogButtonBox.Ok).setEnabled(ok and not leer)
 
 
 class Lesefenster(QPlainTextEdit):
@@ -759,6 +1049,11 @@ class FreiSteuerung:
         self.freiStand = QLabel("")
         self.freiStand.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         z.addWidget(self.freiStand, 1)
+        self.freiBild = QPushButton("Bild …")
+        self.freiBild.setToolTip("Hellschreiber: ein Bild senden (Logo, Schriftzug). Erst ansehen, dann senden.")
+        self.freiBild.clicked.connect(self.hell_bild)
+        self.freiBild.hide()
+        z.addWidget(self.freiBild)
         b = QPushButton("Leeren")
         b.setToolTip("Den Text oben löschen")
         b.clicked.connect(self._frei_leeren)
@@ -935,6 +1230,11 @@ class FreiSteuerung:
         b.setToolTip("QSO mit dem Rufzeichen aus „DX Call“ ins Logbuch, Rapport 595")
         b.clicked.connect(self.frei_loggen)
         g.addWidget(b, 6, 0, 1, 2)
+        self.sstvWasserfall = QPushButton("Wasserfall-Bild …")
+        self.sstvWasserfall.setToolTip("Ein Bild als Ton senden, sodass es im Wasserfall der Gegenstation erscheint.\n"
+                                       "Erst ansehen, dann senden.")
+        self.sstvWasserfall.clicked.connect(self.wf_bild)
+        g.addWidget(self.sstvWasserfall, 7, 0, 1, 2)
         teiler.addWidget(r)
         teiler.setStretchFactor(0, 3)
         teiler.setStretchFactor(1, 2)
@@ -979,6 +1279,7 @@ class FreiSteuerung:
             self._frei_mode_vorher = mode
             self.freiText.setVisible(mode != "HELL")
             self.freiHell.setVisible(mode == "HELL")
+            self.freiBild.setVisible(mode == "HELL")
             self.freiArt.blockSignals(True)
             self.freiArt.setCurrentIndex(max(0, self.freiArt.findText(mode)))
             self.freiArt.blockSignals(False)
@@ -1203,6 +1504,76 @@ class FreiSteuerung:
         self._frei_sendet = [mode, text, None, 0.0]
         self.sender.senden_welle(lambda: text_welle(mode, text, ton, umkehr, art))
 
+    def hell_bild(self):
+        """Hellschreiber: Knopf „Bild …“ – Bild wählen, Vorschau, und erst auf „Senden“ geht es hinaus."""
+        if self.mode != "HELL":
+            return
+        d = HellBildDialog(self, self.my_call, bool(self.E.m.get("Dunkel", False)))
+        if d.exec_() == QDialog.Accepted and d.raster is not None:
+            self.hell_bild_senden(d.raster, os.path.basename(d.pfad), d.mit_ruf.isChecked())
+
+    def hell_bild_senden(self, raster, name="", mit_ruf=True):
+        """Ein Raster (Spalten × 14 Halbpunkte) in Hell senden. Rückgabe: ob es hinausgeht."""
+        if self.mode != "HELL":
+            return False
+        r = np.asarray(raster, dtype=np.uint8).reshape(-1, dxm_hell.HALB)
+        if not r.any():
+            self.status("Hellschreiber: In diesem Bild ist nichts zu schreiben.", 8000)
+            return False
+        if dxm_hell.bild_dauer(len(r)) > dxm_hell.BILD_MAX_S:
+            self.status("Hellschreiber: Das Bild ist zu lang (höchstens %d s)." % dxm_hell.BILD_MAX_S, 8000)
+            return False
+        if not self._frei_darf(("DE " + (self.my_call or "")) if mit_ruf else (self.my_call or "")):
+            return False
+        if self._frei_sendet or self.sender.laeuft():
+            self.status("Es wird schon gesendet.", 5000)
+            return False
+        self._benutzer()
+        f = self.RxFreqSpinBox.value()
+        if self.freiAfc.isChecked() and self.frei.guete >= self.freiSperre.value() and abs(self.frei.freq - f) <= 45:
+            f = int(round(self.frei.freq))
+        self.TxFreqSpinBox.setValue(f)
+        ton = float(self._split_vorbereiten())
+        text = "Bild %s (%d Spalten)" % (name or "–", len(r)) + ((" DE " + self.my_call) if mit_ruf and self.my_call else "")
+        self._hell_raster = r
+        self._frei_sendet = ["HELL", text, None, 0.0]
+        self.sender.senden_welle(lambda: (text, dxm_hell.raster_welle(r, ton)))
+        return True
+
+    def wf_bild(self):
+        """SSTV-Fenster, Knopf „Wasserfall-Bild …“: Bild wählen, einstellen, Vorschau – erst auf „Senden“ geht es hinaus."""
+        if self.mode != "SSTV":
+            return
+        d = WasserfallBildDialog(self, self.my_call, self.E.m.get("WfBild"))
+        if d.exec_() == QDialog.Accepted and d.grau is not None:
+            self.E.m["WfBild"] = d.einstellungen()
+            self.E.speichern()
+            self.wf_bild_senden(d.grau, d.dauer.value(), d.f_von.value(), d.f_bis.value(), d.umdrehen.isChecked(),
+                                d.tauschen.isChecked(), os.path.basename(d.pfad))
+
+    def wf_bild_senden(self, grau, dauer, f_von, f_bis, umdrehen=False, tauschen=False, name=""):
+        """Ein Bild (Feld Zeilen × Spalten, Helligkeit) als Wasserfall-Bild senden. Rückgabe: ob es hinausgeht."""
+        if self.mode != "SSTV":
+            return False
+        grau = np.asarray(grau, dtype=np.float32)
+        if (grau.ndim != 2 or not dxm_wfbild.pegel(grau, tauschen).any() or f_bis - f_von < dxm_wfbild.BREITE_MIN
+                or not dxm_wfbild.F_MIN <= f_von < f_bis <= dxm_wfbild.F_MAX
+                or not dxm_wfbild.DAUER_MIN <= dauer <= dxm_wfbild.DAUER_MAX):
+            self.status("Wasserfall-Bild: Mit diesen Angaben gibt es nichts zu senden.", 8000)
+            return False
+        if self._frei_sendet or self.sender.laeuft():
+            self.status("Es wird schon gesendet.", 5000)
+            return False
+        if not self._frei_darf(self.my_call or ""):
+            return False
+        self._benutzer()
+        if getattr(self, "cat", None) is not None:
+            self.cat.tx_frequenz(0)                 # feste Töne: kein Versatz der Sendefrequenz
+        text = "Wasserfall-Bild %s (%d s, %d bis %d Hz)" % (name or "–", dauer, f_von, f_bis)
+        self._frei_sendet = ["SSTV", text, None, 0.0]
+        self.sender.senden_welle(lambda: (text, dxm_wfbild.welle(grau, float(dauer), float(f_von), float(f_bis), umdrehen, tauschen)))
+        return True
+
     def sstv_senden(self):
         if self.mode != "SSTV":
             return
@@ -1227,7 +1598,10 @@ class FreiSteuerung:
             return
         self.frei.stumm(True)
         s[2], s[3] = time.time(), self.sender.dauer
-        if s[0] == "HELL":
+        if s[0] == "HELL" and getattr(self, "_hell_raster", None) is not None:
+            self.freiHell.tx_raster(self._hell_raster)          # ein Bild: so, wie es hinausgeht
+            self._hell_raster = None
+        elif s[0] == "HELL":
             self.freiHell.tx(gesendet)
         elif s[0] != "SSTV":
             self.freiText.neue_zeile()

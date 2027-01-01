@@ -3,6 +3,81 @@ DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.3.202  (01.01.2027 19:12)
+  - RR73 noch einmal für eine schon geloggte Station: Wiederholt sie ihr „R + Rapport“, obwohl das QSO im Logbuch
+    steht, ist mein RR73 bei ihr nicht angekommen. Bisher bekam sie es nur noch einmal, solange sie im Feld „DX
+    Call“ stand. Jetzt bekommt sie es auch, wenn schon eine andere Station an der Reihe ist (Warteliste, AutoCall,
+    Doppelklick): als einfache Nachricht („PY2DPM DN9REH RR73“) in der Periode, in der sie hört.
+  - Einzelheiten dazu: Kommt die Wiederholung in den ersten 2 s meiner Periode, wird die laufende Sendung
+    getauscht; sonst geht das RR73 in der nächsten passenden Periode hinaus. Ein fälliges RR73 oder 73 an die
+    jetzige Gegenstation geht vor. Läuft ein Anruf oder ein QSO, geht es nicht in zwei eigenen Perioden
+    hintereinander hinaus – dazwischen ist die jetzige Gegenstation dran. Höchstens dreimal je Station; 45 s nach
+    ihrer Wiederholung verfällt es. Der Durchgang zählt nicht zum laufenden QSO (kein Anruf, kein
+    Rapport-Versuch). Endet das laufende QSO, bleibt Tx für dieses RR73 an und geht danach aus.
+  - Warteliste: Die Doppel-Nachricht („A RR73; B <DN9REH> -08“) ist abschaltbar und in der Vorgabe aus – neuer
+    Schalter Werkzeuge → „Warteliste: Doppel-Nachricht …“. Viele Programme werten sie nur im Hound-Betrieb aus;
+    die Gegenstation wiederholt dann ihren Rapport, als wäre kein RR73 gekommen. Ohne sie bekommt der jetzige
+    Partner ein einfaches RR73 und der Nächste seinen Rapport gleich am Anfang meiner nächsten Periode. Das kostet
+    je QSO von der Warteliste eine Periode. Gewartet, ob der bisherige Partner wiederholt, wird dabei nicht mehr:
+    Wiederholt er, bekommt er sein RR73 noch einmal (siehe oben).
+  - Ein CQ beginnt nicht mehr spät in der Periode. Wurde „Tx aktivieren“ mitten in der eigenen Periode
+    eingeschaltet, ging bisher sofort ein CQ hinaus – bis 12,6 s nach Periodenbeginn, also nur noch ein Rest.
+    Jetzt beginnt ein CQ höchstens 2,5 s nach Periodenbeginn (bei anderen Periodenlängen anteilig), sonst
+    vollständig in der nächsten eigenen Periode; der Grund steht in der Statuszeile. Die Antwort an einen Anrufer
+    und ein Anruf beginnen wie bisher sofort. Ausgenommen sind MSK144 und die Baken (WSPR, FST4W).
+  - Logbucheintrag berichtigen: Wiederholt eine Station nach dem Loggen einen anderen Rapport als eingetragen,
+    wird „Rapport empfangen“ im Eintrag berichtigt – wenn der neue Wert mindestens so oft kam wie der eingetragene
+    (gezählt je Periode, damit eine einzelne Falschdekodierung keinen zweimal gehörten Wert überschreibt). Im
+    Fenster Rx-Frequenz steht dann „✔ Logbuch berichtigt: PY2DPM · empfangen +03 statt +11“, der Reiter Logbuch
+    zeigt den neuen Wert.
+  - Dazu: Vor der ersten Berichtigung eines Tages wird die Log-Datei gesichert (Ordner Log-Sicherungen). Bleibt
+    der Rapport gleich lang, werden nur diese Zeichen an ihrer Stelle überschrieben; die Zähler für QRZ.com und
+    die Upload-Dienste bleiben gültig. Gilt 10 Minuten nach dem Loggen auf demselben Band in derselben Betriebsart
+    – nicht im Contest- und Hound-Betrieb, nicht in LQ8 und nicht für Einträge, die im Fenster „QSO loggen“ von
+    Hand bestätigt wurden. Was schon an QRZ.com, Cloudlog oder ein Logbuchprogramm gegangen ist, bleibt dort, wie
+    es war.
+
+v1.3.201  (01.01.2027 18:04)
+  - Wasserfall-Bild: ein Bild als Ton senden, sodass es im Wasserfall der Gegenstation erscheint. Neuer Knopf
+    „Wasserfall-Bild …“ im SSTV-Fenster (unter „QSO loggen“). Jede Bildspalte wird ein Ton (links tief, rechts
+    hoch), jede Bildzeile ein Zeitabschnitt, die Helligkeit ist die Lautstärke (gleichmäßig in dB, 30 dB von Weiß
+    bis zum dunkelsten Grau, Schwarz ist still). Dekodiert wird nichts – der Wasserfall setzt das Bild selbst
+    zusammen.
+  - Dialog: Bilddatei wählen (PNG, JPG, BMP, GIF), Sendezeit 5 bis 60 s, Tonbereich zwischen 300 und 3000 Hz
+    (mindestens 500 Hz breit; Vorgabe 500 bis 2500 Hz), „Hell und Dunkel tauschen“ (für dunkle Zeichnungen auf
+    hellem Grund), „Rufzeichen unter das Bild“ (Vorgabe an: helle Schrift auf einem dunklen Streifen), „Wasserfall
+    der Gegenstation läuft von unten nach oben“. Die Vorschau zeigt, wie das Bild im Wasserfall steht; darunter
+    Bildpunkte, Sendezeit und Breite. Gesendet wird erst auf „Senden“; die Einstellungen werden gemerkt.
+  - Auflösung: Aus Sendezeit und Breite ergibt sich, wie fein das Bild sein kann, ohne dass Zeilen und Spalten
+    ineinander verschmieren (Zeilendauer mal Tonabstand mindestens 1,5; höchstens 256 Spalten). Bei 15 s und 2000
+    Hz sind das für ein Bild 3 : 2 173 × 115 Bildpunkte. Die unterste Bildzeile geht zuerst hinaus – so steht das
+    Bild aufrecht in Wasserfällen, die von oben nach unten laufen.
+  - Gemessen am Sendesignal: Im Spektrogramm steht das Bild (Übereinstimmung mit der Vorlage 0,98); über 99,9 %
+    der Leistung liegen im gewählten Tonbereich, außerhalb von 300 bis 2700 Hz unter −60 dB; Anfang und Ende
+    schwellen weich an und ab. Spitze zu Mittel je nach Bild etwa 12 bis 14 dB: Ausgesteuert wird nach der Spitze,
+    die mittlere Leistung ist klein.
+  - Hinweise im Programm: Das Signal ist so breit wie der Tonbereich – nur dort senden, wo Bildübertragung üblich
+    ist (SSTV-Frequenzen). Wie das Bild beim Empfänger aussieht, hängt von dessen Wasserfall ab (Tempo: gestreckt
+    oder gestaucht). Empfangen wird ein solches Bild im Ton-Wasserfall.
+
+v1.3.200  (01.01.2027 17:47)
+  - Hellschreiber: Bilder senden. Neuer Knopf „Bild …“ im Schreibfenster (nur in HELL, neben „Leeren“). Weil der
+    Empfänger in Hell nur mitschreibt, lässt sich statt Schrift jede Grafik senden, die in den Streifen passt –
+    ein Logo, ein Schriftzug, ein Symbol. Bilddatei wählen (PNG, JPG, BMP, GIF): Das Programm bringt sie auf
+    Streifenhöhe (6 Punkte = 12 Halbpunkte, schwarz-weiß) und zeigt, wie sie beim Empfänger steht, dazu
+    Spaltenzahl und Sendezeit (17,5 Spalten je Sekunde). Schwelle und „Hell und Dunkel tauschen“ stellen ein, was
+    geschrieben wird. Gesendet wird erst auf „Senden“.
+  - Dazu: „Rufzeichen anhängen“ (Vorgabe an) setzt hinter das Bild „DE“ und das eigene Rufzeichen in Schrift – ein
+    Bild allein nennt die Station nicht. Höchstens 60 s je Bild; ein leeres Blatt oder ein zu breites Bild lässt
+    sich nicht senden, der Dialog sagt warum. Der eigene Streifen zeigt das Bild in Rot so, wie es hinausging.
+  - Das Signal bleibt so schmal wie bei Schrift: Kein Element ist kürzer als ein Punkt (ein einzelner Halbpunkt
+    wird auf zwei verlängert, eine Lücke von einem Halbpunkt geschlossen); unten und oben bleibt in jeder Spalte
+    ein Halbpunkt frei, so trennt sich das Bild von seiner zweiten Abschrift. Gemessen: 99 % der Leistung in 238
+    Hz (Schrift: 350 Hz). Im eigenen Empfänger steht das Bild so deutlich wie Schrift, auch bei +10 dB
+    Rauschabstand.
+  - Grenze des Verfahrens: Mit 6 Punkten Höhe gehen breite, flache Vorlagen gut; ein Foto wie in SSTV wird nur ein
+    schmales Band.
+
 v1.3.199  (01.01.2027 17:25)
   - Knopfblock der Betriebsarten: jetzt drei Spalten mit zehn Zeilen – jede der 28 Betriebsarten hat einen Knopf.
     Die bisherigen 18 Knöpfe bleiben an ihrem Platz; unten an die erste Spalte kommt CW, unten an die zweite APRS.

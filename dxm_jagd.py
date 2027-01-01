@@ -4,11 +4,14 @@
 Warteliste – wenn mehrere rufen:
 * Wer dich während eines QSOs ruft (mit Locator, ohne oder mit Rapport), kommt auf die Warteliste.
   Wer länger als 120 s nicht mehr ruft, fliegt wieder heraus.
-* Ist das RR73 an den jetzigen Partner fällig, geht stattdessen die Doppel-Nachricht der DXpeditionen raus:
-  „PY2DPM RR73; PU2SWX <DN9REH> -08“. Der jetzige Partner bekommt sein RR73 (QSO ins Logbuch), der Nächste
-  gleich seinen Rapport. WSJT-X versteht das auf beiden Seiten (Decoder/decodedtext.cpp, „dual reply“).
-* Geht nur mit normalen Rufzeichen ohne „/“ auf beiden Seiten; sonst normales RR73 und danach der Nächste
-  wie eine Antwort auf CQ.
+* Der jetzige Partner bekommt sein RR73 (QSO ins Logbuch), der Nächste seinen Rapport in meiner Periode danach –
+  ohne Wartezeit dazwischen. Wiederholt der bisherige Partner seinen Rapport, weil er das RR73 nicht gehört hat,
+  bekommt er es noch einmal, auch wenn schon der Nächste dran ist (dxm_qso._rapport_nach_log).
+* Auf Wunsch (Werkzeuge → „Warteliste: Doppel-Nachricht“, Vorgabe aus) geht statt des RR73 die Doppel-Nachricht der
+  DXpeditionen raus: „PY2DPM RR73; PU2SWX <DN9REH> -08“ – RR73 und der Rapport an den Nächsten in einer Periode.
+  Nicht jede Gegenstation wertet sie aus: Viele Programme tun das nur im Hound-Betrieb, dann wiederholt die Station
+  ihren Rapport, als wäre kein RR73 gekommen. Deshalb ist sie in der Vorgabe aus.
+  Sie geht nur mit normalen Rufzeichen ohne „/“ auf beiden Seiten; sonst normales RR73 und danach der Nächste.
 * Wer wartet, kommt nach jedem beendeten QSO an die Reihe – auch mit „Tx nach 73 deaktivieren“. Tx bleibt dann
   nur für ihn an: Ist er nicht mehr da, geht Tx aus, ein CQ beginnt so nicht (dxm_qso._qso_ende).
 * Gibt das Programm ein QSO auf, weil keine Antwort kommt (Einstellung „QSO aufgeben“), ist der Nächste von der
@@ -148,6 +151,7 @@ class Jagd(QObject):
         self.app, self.label = app, label
         m = app.E.m
         m.setdefault("Warteliste", True)
+        m.setdefault("WartelisteDoppel", False)
         m.setdefault("PounceMinuten", 3)
         m.setdefault("PounceVersuche", 3)
         self.liste = {}                 # Rufzeichen -> Dekodierung (mit msg „DN9REH CALL …“)
@@ -156,10 +160,19 @@ class Jagd(QObject):
         self.versuche = 0
         self.akt_liste = QAction("Warteliste: Wartende nach RR73 gleich übernehmen", app, checkable=True)
         self.akt_liste.setChecked(bool(m.get("Warteliste", True)))
-        self.akt_liste.setToolTip("Rufen dich mehrere, geht mit dem RR73 an den jetzigen Partner gleich der Rapport\n"
-                                  "an den Nächsten raus: „PY2DPM RR73; PU2SWX <DN9REH> -08“ (wie DXpeditionen).\n"
+        self.akt_liste.setToolTip("Rufen dich mehrere, ist nach dem RR73 an den jetzigen Partner gleich der Nächste an der Reihe:\n"
+                                  "Er bekommt seinen Rapport in deiner nächsten Periode.\n"
                                   "Nur wenn „Antwort auf CQ“ nicht auf „keine“ steht.")
         self.akt_liste.toggled.connect(self._liste_umschalten)
+        self.akt_doppel = QAction("Warteliste: Doppel-Nachricht (RR73 und Rapport an den Nächsten in einer Periode)", app,
+                                  checkable=True)
+        self.akt_doppel.setChecked(bool(m.get("WartelisteDoppel", False)))
+        self.akt_doppel.setToolTip("An: Statt des RR73 geht die Doppel-Nachricht der DXpeditionen hinaus:\n"
+                                   "„PY2DPM RR73; PU2SWX <DN9REH> -08“. Das spart je QSO von der Warteliste eine Periode.\n"
+                                   "Viele Programme werten sie aber nur im Hound-Betrieb aus – die Gegenstation\n"
+                                   "wiederholt dann ihren Rapport, als wäre kein RR73 gekommen.\n"
+                                   "Aus (Vorgabe): einfaches RR73, der Nächste bekommt seinen Rapport in der Periode danach.")
+        self.akt_doppel.toggled.connect(self._doppel_umschalten)
         self.akt_pounce = QAction("Wait && Pounce: DX-Rufzeichen anrufen, sobald es frei ist", app, checkable=True)
         self.akt_pounce.setToolTip("Rufzeichen ins Feld „DX Call“, dann einschalten. Ruft die Station CQ oder beendet sie\n"
                                    "ein QSO, ruft das Programm sie an – wie ein Doppelklick mit „Enable Tx“.")
@@ -170,8 +183,10 @@ class Jagd(QObject):
         if menue is not None:
             menue.addSeparator()
             menue.addAction(self.akt_liste)
+            menue.addAction(self.akt_doppel)
             menue.addAction(self.akt_pounce)
             menue.addAction(self.akt_einst)
+        self.akt_doppel.setEnabled(self.akt_liste.isChecked())
         self.auto = AutoCall(self, menue)
         self._schalter_verbinden()
         label.setCursor(Qt.PointingHandCursor)
@@ -223,7 +238,23 @@ class Jagd(QObject):
         self.app.E.speichern()
         if not an:
             self.liste.clear()
+        self.akt_doppel.setEnabled(bool(an))
         self._anzeigen()
+
+    def doppel_an(self):
+        """Doppel-Nachricht „A RR73; B <ICH> -08“ statt des einfachen RR73 (Vorgabe aus)?"""
+        return self.akt_doppel.isChecked()
+
+    def _doppel_umschalten(self, an):
+        self.app.E.m["WartelisteDoppel"] = bool(an)
+        self.app.E.speichern()
+
+    def wartet(self):
+        """Steht jemand auf der Warteliste, der jetzt an die Reihe kommen kann?"""
+        if not self.liste_an():
+            return False
+        self._aufraeumen()
+        return bool(self.liste)
 
     def wartend(self, call, d):
         """auto_seq: call ruft mich, während ich im QSO bin."""

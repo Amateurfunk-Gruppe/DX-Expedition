@@ -14,6 +14,11 @@ Maße (Feld-Hell):  17,5 Spalten je Sekunde · Spalte = 7 Punkte = 14 Halbpunkte
 Empfänger: ton(int16-Werte bei 12000 Hz) aufrufen, so oft etwas da ist; zurück kommen die neuen Spalten des
            Bildstreifens (Feld Spalten × ZEILEN, 0 = Papier, 255 = volle Schwärze, Zeile 0 = unten).
 Sendesignal: float32 bei 48000 Hz, Amplitude 1.
+
+Bilder: Weil der Empfänger nur mitschreibt, lässt sich statt Schrift jede Grafik senden, die in den Streifen passt –
+ein Logo, ein Schriftzug, ein Symbol. Ein Bild belegt 12 der 14 Halbpunkte einer Spalte (unten und oben bleibt je
+einer frei, so trennt sich das Bild von seiner zweiten Abschrift), es ist schwarz-weiß, und kein Element ist kürzer
+als ein Punkt (2 Halbpunkte) – damit bleibt das Signal so schmal wie bei Schrift.
 """
 import numpy as np
 
@@ -25,6 +30,8 @@ ZEILEN = 28                     # Abtastungen je Spalte im Empfänger (Viertelpu
 TAKT = SPALTEN * HALB           # 245 Halbpunkte je Sekunde
 BREITE = 200.0                  # Empfangsfilter für das Bild (Hz, ganze Breite)
 WEIT = 800.0                    # breites Filter: Vergleichsrauschen für die Güte, Frequenz nachziehen
+BILD_HOEHE = 12                 # Halbpunkte, die ein Bild in der Spalte belegt (= 6 Punkte)
+BILD_MAX_S = 60.0               # längste Sendung eines Bildes (Sekunden)
 
 # --------------------------------------------------------------------------- Schrift
 # Fünf Punkte hoch, bis fünf Spalten breit; „#“ = Punkt. Kleinbuchstaben werden groß gesendet.
@@ -132,9 +139,75 @@ def dauer(text):
 
 
 def hell_welle(text, f0, rate=RATE_TX):
+    """Sendesignal für einen Text."""
+    return raster_welle(raster(text), f0, rate)
+
+
+def bild_spalten(breite, hoehe):
+    """So viele Spalten bekommt ein Bild dieser Größe: Es ist 6 Punkte hoch, eine Spalte ist einen Punkt breit."""
+    return max(1, int(round(float(breite) / max(1, hoehe) * BILD_HOEHE / 2.0)))
+
+
+def bild_dauer(spalten):
+    """Sendezeit eines Rasters mit so vielen Spalten (Sekunden)."""
+    return (int(spalten) + 6) / SPALTEN
+
+
+def schwelle_von(grau):
+    """Helligkeit, die Dunkel von Hell am besten trennt (Verfahren nach Otsu), 1 … 254."""
+    g = np.clip(np.asarray(grau, dtype=np.float64), 0, 255).reshape(-1)
+    h = np.bincount(g.astype(np.int64), minlength=256).astype(np.float64)
+    if h.sum() == 0:
+        return 128
+    w = np.cumsum(h)
+    m = np.cumsum(h * np.arange(256))
+    gesamt, summe = w[-1], m[-1]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        zw = (summe * w - m * gesamt) ** 2 / (w * (gesamt - w))
+    zw[~np.isfinite(zw)] = -1.0
+    return int(max(1, min(254, int(np.argmax(zw)) + 1)))
+
+
+def kurze_weg(r):
+    """Kein Element kürzer als ein Punkt: ein einzelner Halbpunkt „an“ wird auf zwei verlängert (innerhalb des Bildes),
+    eine Lücke von einem Halbpunkt geschlossen. r: Feld Spalten × 14."""
+    r = np.array(r, dtype=np.uint8).reshape(-1, HALB)
+    unten, oben = 1, BILD_HOEHE                     # Halbpunkte 1 … 12 gehören dem Bild
+    for s in r:
+        for h in range(unten, oben + 1):
+            if s[h] and not s[h - 1] and not s[h + 1]:
+                s[h + 1 if h < oben else h - 1] = 1
+        for h in range(unten + 1, oben):
+            if not s[h] and s[h - 1] and s[h + 1]:
+                s[h] = 1
+    return r
+
+
+def bild_raster(grau, schwelle=None, umkehren=False):
+    """Bild → Raster (Spalten × 14 Halbpunkte, 1 = Ton an). grau: Feld mit BILD_HOEHE Zeilen (Zeile 0 = oben) und
+    so vielen Spalten, wie gesendet werden; Helligkeit 0 … 255. Dunkel wird geschrieben – mit umkehren das Helle."""
+    g = np.asarray(grau, dtype=np.float32)
+    if g.ndim != 2 or g.shape[0] != BILD_HOEHE:
+        raise ValueError("Bild muss %d Zeilen haben" % BILD_HOEHE)
+    s = schwelle_von(g) if schwelle is None else float(schwelle)
+    an = (g < s) != bool(umkehren)
+    r = np.zeros((g.shape[1], HALB), dtype=np.uint8)
+    r[:, 1:1 + BILD_HOEHE] = an[::-1, :].T          # die Spalte läuft von unten nach oben
+    return kurze_weg(r)
+
+
+def mit_text(r, text):
+    """Raster, dahinter (nach drei leeren Spalten) ein Text in Schrift – z. B. „DE“ und das Rufzeichen."""
+    t = raster(text)
+    if not len(t):
+        return np.asarray(r, dtype=np.uint8).reshape(-1, HALB)
+    return np.concatenate([np.asarray(r, dtype=np.uint8).reshape(-1, HALB), np.zeros((3, HALB), np.uint8), t])
+
+
+def raster_welle(r, f0, rate=RATE_TX):
     """Sendesignal: der Ton f0, im Takt des Rasters getastet. Die Flanken sind weich (4 ms), damit das Signal
     schmal bleibt. Vorweg und danach drei leere Spalten."""
-    r = raster(text)
+    r = np.asarray(r, dtype=np.uint8).reshape(-1, HALB)
     halb = np.concatenate([np.zeros(3 * HALB, np.uint8), r.reshape(-1), np.zeros(3 * HALB, np.uint8)])
     grenzen = np.round(np.arange(len(halb) + 1) * (rate / TAKT)).astype(int)
     huelle = np.repeat(halb.astype(np.float32), np.diff(grenzen))

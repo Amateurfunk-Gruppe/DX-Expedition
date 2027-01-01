@@ -3080,12 +3080,9 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, FreiSteuerung, Rufze
             except Exception:
                 pass
 
-    def log_loeschen(self, keys):
-        """Markierte QSOs aus der Log-Datei löschen (Sicherung vorher, Upload-Zähler werden angepasst)."""
-        import dxm_logdatei
-        pfad = getattr(self, "log_pfad", "")
-        if not pfad or not os.path.isfile(pfad):
-            return 0, ""
+    def _log_zaehler(self):
+        """Die Stellen in der Log-Datei, bis zu denen QRZ und die Upload-Dienste gelesen haben (Name -> Byte-Position).
+        Ändert sich die Datei davor, wandern sie mit (_log_zaehler_setzen)."""
         m = self.E.m
         offs = {}
         q = m.get("QRZ", {})
@@ -3098,9 +3095,11 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, FreiSteuerung, Rufze
         vm = getattr(getattr(self, "upload", None), "vorgemerkt", {}) or {}
         for dienst, o in vm.items():
             offs["Vorgemerkt.%s" % dienst] = o
-        n, gesichert, neu = dxm_logdatei.loeschen(pfad, set(keys), os.path.join(APPDATA, "Log-Sicherungen"), offs)
-        if not n:
-            return 0, ""
+        return offs
+
+    def _log_zaehler_setzen(self, neu):
+        m = self.E.m
+        vm = getattr(getattr(self, "upload", None), "vorgemerkt", {}) or {}
         for name, o in neu.items():
             art, k = name.split(".", 1)
             if art == "QRZ":
@@ -3110,10 +3109,51 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, FreiSteuerung, Rufze
             else:
                 vm[k] = o
         self.E.speichern()
+
+    def log_loeschen(self, keys):
+        """Markierte QSOs aus der Log-Datei löschen (Sicherung vorher, Upload-Zähler werden angepasst)."""
+        import dxm_logdatei
+        pfad = getattr(self, "log_pfad", "")
+        if not pfad or not os.path.isfile(pfad):
+            return 0, ""
+        n, gesichert, neu = dxm_logdatei.loeschen(pfad, set(keys), os.path.join(APPDATA, "Log-Sicherungen"),
+                                                  self._log_zaehler())
+        if not n:
+            return 0, ""
+        self._log_zaehler_setzen(neu)
         self.logbook = dxm_log.LogBook(self.cty)
         self.logbook.laden(pfad)
         log("Logbuch: %d QSOs gelöscht, Sicherung: %s" % (n, gesichert))
         return n, gesichert
+
+    def log_berichtigen(self, rec, felder):
+        """Einen Eintrag der Log-Datei berichtigen (z. B. den empfangenen Rapport). rec: der Eintrag, wie er geschrieben
+        wurde. Die Upload-Zähler wandern mit, die Anzeige im Reiter Logbuch auch. Liefert True, wenn geändert wurde.
+        Was schon an QRZ.com, Cloudlog oder ein Logbuchprogramm gegangen ist, bleibt dort, wie es war."""
+        import dxm_logdatei
+        pfad = getattr(self, "log_pfad", "")
+        if not pfad or not os.path.isfile(pfad):
+            return False
+        key = dxm_logdatei.schluessel(rec)
+        ok, gesichert, neu = dxm_logdatei.aendern(pfad, key, felder, os.path.join(APPDATA, "Log-Sicherungen"),
+                                                  self._log_zaehler())
+        if not ok:
+            return False
+        self._log_zaehler_setzen(neu)
+        rec.update(felder)
+        lb = getattr(self, "logbuch", None)
+        if lb is not None and lb.geladen:
+            for q in reversed(lb.qsos):
+                if dxm_logdatei.schluessel(q["r"]) == key:
+                    q["r"].update(felder)
+                    break
+            lb.zeigen()
+        letztes = getattr(self, "_letztes_qso", None)
+        if letztes and dxm_logdatei.schluessel(letztes) == key:
+            letztes.update(felder)
+        log("Logbuch: Eintrag %s berichtigt (%s), Sicherung: %s"
+            % (rec.get("CALL", ""), ", ".join("%s %s" % kv for kv in felder.items()), gesichert))
+        return True
 
     def land_gesucht(self, call):
         wunsch = [w.upper() for w in self.E.m.get("GesuchtLaender", [])]
