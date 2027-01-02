@@ -128,15 +128,26 @@ class Logbuch(QWidget):
         pfad = getattr(self.app, "log_pfad", "") or ""
         recs, _ = dxm_export.lesen(pfad)
         self.qsos = [self._aufbereiten(r) for r in recs if r.get("CALL")]
+        # 2 in 1: die QSOs aus dem Logbuch der CW-Konsole stehen mit in der Liste (nur gelesen)
+        import dxm_logdatei
+        da = {dxm_logdatei.schluessel(x["r"]) for x in self.qsos}
+        cw = [r for r in (getattr(self.app, "cw_qsos", None) or []) if dxm_logdatei.schluessel(r) not in da]
+        for r in cw:
+            x = self._aufbereiten(r)
+            x["cwk"] = True
+            self.qsos.append(x)
         self.geladen = True
         self.cb_weg.setVisible(bool(self._nicht_amateurfunk()))
         self._filter_fuellen()
         self.zeigen()
         if pfad:
             st = time.strftime("%d.%m.%Y %H:%M", time.localtime(os.path.getmtime(pfad))) if os.path.isfile(pfad) else "–"
-            self.pfad_label.setText("Log: %s  (Stand %s – wird nur gelesen)" % (pfad, st))
+            text = "Log: %s  (Stand %s – wird nur gelesen)" % (pfad, st)
         else:
-            self.pfad_label.setText("Kein Log gefunden (Einstellungen → Log in WS).")
+            text = "Kein Log gefunden (Einstellungen → Log in WS)."
+        if cw:
+            text += "   ·   dazu %d QSOs aus der CW-Konsole (ändern und löschen dort)" % len(cw)
+        self.pfad_label.setText(text)
 
     def neues_qso(self, rec):
         """Vom Log-Beobachter: ein QSO kam dazu (auch aus WS)."""
@@ -227,6 +238,7 @@ class Logbuch(QWidget):
                     it.setData(Qt.UserRole, int(d + x["zeit"]) if (d + x["zeit"]).isdigit() else 0)
                     import dxm_logdatei
                     it.setData(Qt.UserRole + 1, dxm_logdatei.schluessel(r))
+                    it.setData(Qt.UserRole + 2, bool(x.get("cwk")))
                 elif s == 5:
                     it.setData(Qt.UserRole, x["mhz"])
                 elif s == 10:
@@ -245,7 +257,12 @@ class Logbuch(QWidget):
                     it.setBackground(QColor("#f59e0b"))
                     it.setForeground(QColor("#111111"))
                     it.setToolTip("Doppelt: %s steht am gleichen Tag auf %s mehrmals im Log" % (x["call"], x["band"]))
+                if x.get("cwk") and not it.toolTip():
+                    it.setToolTip("Aus dem Logbuch der CW-Konsole – ändern und löschen in der CW-Konsole")
                 self.tab.setItem(i, s, it)
+            if x.get("cwk"):
+                self.tab.removeCellWidget(i, SP_WEG)
+                continue
             weg = QPushButton("✕")
             weg.setToolTip("Dieses QSO löschen")
             weg.setFixedWidth(28)
@@ -387,15 +404,24 @@ class Logbuch(QWidget):
             QMessageBox.information(self, "Logbuch", "Bitte zuerst die QSOs markieren, die gelöscht werden sollen "
                                                      "(Strg- oder Umschalt-Taste für mehrere).")
             return
-        keys, namen = [], []
+        keys, namen, fremd = [], [], 0
         for z in zeilen:
             it = self.tab.item(z, 0)
             if it is None:
                 continue
+            if it.data(Qt.UserRole + 2):
+                fremd += 1
+                continue
             keys.append(it.data(Qt.UserRole + 1))
             namen.append("%s  %s %s  %s" % (self.tab.item(z, 2).text(), it.text(), self.tab.item(z, 1).text(),
                                             self.tab.item(z, 4).text()))
+        if not keys:
+            QMessageBox.information(self, "Logbuch", "Diese QSOs stehen im Logbuch der CW-Konsole. "
+                                                     "Ändern und löschen kannst du sie dort.")
+            return
         liste = "\n".join(namen[:12]) + ("\n… und %d weitere" % (len(namen) - 12) if len(namen) > 12 else "")
+        if fremd:
+            liste += "\n\n%d markierte QSO(s) aus der CW-Konsole bleiben – die löschst du dort." % fremd
         if QMessageBox.question(self, "QSOs löschen",
                                 "Diese %d QSO(s) endgültig aus deinem Log löschen?\n\n%s\n\n"
                                 "Die Log-Datei wird geändert (auch für WS). Vorher wird eine Sicherung angelegt."
@@ -414,7 +440,7 @@ class Logbuch(QWidget):
         """CB-Funk (11 m) und QSOs mit einem anderen eigenen Rufzeichen als dem Amateurfunk-Rufzeichen."""
         import dxm_log
         mein = getattr(self.app, "ham_call", "") or ""
-        return [x for x in self.qsos if x["cb"] or not dxm_log.amateurfunk(x["r"], mein)]
+        return [x for x in self.qsos if not x.get("cwk") and (x["cb"] or not dxm_log.amateurfunk(x["r"], mein))]
 
     def cb_loeschen(self):
         from PyQt5.QtWidgets import QMessageBox

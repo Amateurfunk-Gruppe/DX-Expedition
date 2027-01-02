@@ -87,6 +87,12 @@ if errorlevel 1 (
 
 rem ---- 3b. Zweiter CW-Decoder DeepCW: onnxruntime und die Visual C++ Laufzeit -----
 echo.
+echo  Installiere pyserial fuer die CW-Konsole (CW in DX Expedition) ...
+%PY% -m pip install --user --upgrade --disable-pip-version-check pyserial
+if errorlevel 1 (
+  echo  pyserial liess sich nicht installieren - die CW-Konsole erreicht das Funkgeraet dann nur ueber FLRig oder rigctld.
+)
+echo.
 echo  Installiere onnxruntime fuer den zweiten CW-Decoder DeepCW ...
 %PY% -m pip install --user --upgrade --disable-pip-version-check onnxruntime
 if errorlevel 1 (

@@ -880,7 +880,35 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, FreiSteuerung, Rufze
                 self.log_pfad = p
                 n = self.logbook.laden(p)
                 log("Log gelesen: %s (%d QSOs)" % (p, n))
-                return
+                break
+        self._cw_log_dazu()
+
+    def _cw_log_dazu(self):
+        """Das Logbuch der CW-Konsole mitlesen (2 in 1): Ihre QSOs zählen hier als gearbeitet und stehen im Reiter
+        Logbuch. Die Datei wird nur gelesen; hochgeladen werden diese QSOs von der CW-Konsole."""
+        self.cw_qsos = []
+        try:
+            import dxm_cw_konsole
+            if dxm_cw_konsole.vorhanden():
+                self.cw_qsos = dxm_cw_konsole.log_lesen(ausser=getattr(self, "log_pfad", ""))
+        except Exception as ex:
+            log("Logbuch der CW-Konsole: %s" % ex)
+        for r in self.cw_qsos:
+            self.logbook.add(r.get("CALL", ""), r.get("GRIDSQUARE", ""), r.get("BAND", ""),
+                             r.get("SUBMODE") or r.get("MODE", ""), wann=dxm_log.adif_zeit(r))
+        if self.cw_qsos:
+            log("Logbuch der CW-Konsole mitgelesen: %d QSOs" % len(self.cw_qsos))
+
+    def cw_log_neu(self):
+        """Zurück aus der CW-Konsole: ihr Logbuch neu lesen."""
+        pfad = getattr(self, "log_pfad", "")
+        self.logbook = dxm_log.LogBook(self.cty)
+        self.logbook.laden(pfad)
+        self._cw_log_dazu()
+        lb = getattr(self, "logbuch", None)
+        if lb is not None and lb.geladen:
+            lb.laden()
+        self._gearbeitet_neu_zeigen()
 
     def _qrz_starten(self):
         import dxm_qrz
@@ -1275,6 +1303,14 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, FreiSteuerung, Rufze
         if mode not in dxm_modi.MODI:
             mode = "FT8"
         alt = getattr(self, "mode", "FT8")
+        if mode == "CW" and self.cw_konsole().gewuenscht():
+            # 2 in 1: CW ist die CW-Konsole. Sie übernimmt Fenster, Funkgerät und Soundkarte; DX Expedition bleibt in
+            # der bisherigen Betriebsart und kommt mit dem Knopf „◀ DX EXPEDITION“ zurück.
+            if start:
+                mode = "FT8"                                # beim Programmstart nicht gleich hinüberwechseln
+            else:
+                self.cw_konsole().starten()
+                return
         info = dxm_modi.info(mode)
         if mode != alt and not start:
             self._modus_wechsel_ruhe()
@@ -3123,6 +3159,7 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, FreiSteuerung, Rufze
         self._log_zaehler_setzen(neu)
         self.logbook = dxm_log.LogBook(self.cty)
         self.logbook.laden(pfad)
+        self._cw_log_dazu()
         log("Logbuch: %d QSOs gelöscht, Sicherung: %s" % (n, gesichert))
         return n, gesichert
 
@@ -4142,8 +4179,20 @@ class MainWindow(QMainWindow, SendeSteuerung, Js8Steuerung, FreiSteuerung, Rufze
     def _fehler_hinweis(self):
         self.status("Unerwarteter Fehler – steht im Protokoll. Bitte melden: Hilfe → Fehlerbericht erstellen …", 30000)
 
+    def cw_konsole(self):
+        """Die Übergabe an die CW-Konsole (dxm_cw_konsole), beim ersten Gebrauch angelegt."""
+        u = getattr(self, "_cw_konsole", None)
+        if u is None:
+            import dxm_cw_konsole
+            u = self._cw_konsole = dxm_cw_konsole.Uebergabe(self, log)
+        return u
+
     def closeEvent(self, e):
         self._beenden = True
+        try:
+            self.cw_konsole().beenden()
+        except Exception:
+            pass
         if getattr(self, "frei", None) is not None:
             self.frei.beenden()                 # Decoder für JTTY beenden
         if getattr(self, "udp", None):

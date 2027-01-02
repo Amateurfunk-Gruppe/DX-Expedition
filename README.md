@@ -69,7 +69,13 @@ Entwickelt von Dietmar, DN9REH. Bis Version 1.3.165 hieß das Programm „WSJT-X
   Fehlerkorrektur (MFSK16 und THOR16 werden noch bei rund -8 dB fehlerfrei gelesen), DominoEX nicht – dort fehlt öfter der
   Anfang einer Sendung. MFSK verlangt genaues Abstimmen (wenige Hz), THOR und DominoEX verzeihen 50 Hz. Gerechnet wird mit
   den Betriebsarten aus fldigi (decoder/dxm_fldigi.exe); die Spielarten 5, 11 und 22 und die Bildübertragung fehlen.
-- **CW (Morsetelegrafie):** Knopf CW oder Menü Modus → CW. In CW steht an der Stelle von Bandaktivität und Rx-Frequenz eine eigene
+- **Ein Logbuch für beides (ab 1.3.207):** DX Expedition liest das Logbuch der CW-Konsole mit: CW-QSOs zählen als gearbeitet und
+  stehen im Reiter Logbuch. Die Datei wird nur gelesen; hochgeladen werden CW-QSOs von der CW-Konsole.
+- **CW – 2 in 1 (ab 1.3.206):** Ein Klick auf CW öffnet an derselben Stelle die CW-Konsole (Ordner `cwkonsole`), so wie sie als
+  eigenes Programm aussieht und arbeitet. DX Expedition gibt ihr Funkgerät und Soundkarte; der Knopf „◀ DX EXPEDITION“ oben in
+  der CW-Konsole führt zurück. In CW gelten die Einstellungen und das Logbuch der CW-Konsole. Abschalten: Einstellungen → CW →
+  „Beim Wechsel nach CW die CW-Konsole öffnen“ – dann gilt die einfache CW-Fläche, die der folgende Absatz beschreibt.
+- **CW (einfache CW-Fläche):** Knopf CW oder Menü Modus → CW. In CW steht an der Stelle von Bandaktivität und Rx-Frequenz eine eigene
   Bedienfläche nach dem Vorbild der CW-Konsole; der untere Block des Hauptfensters (DX Call, Tx-Felder, Automatik) macht
   ihr Platz, Bandknöpfe und die Knopfzeile bleiben, die Betriebsarten stehen als Knopfzeile in der Fläche.
   *Kopf:* die Frequenz mit dem Dreieck, links das Feld **CW/USB**, rechts **FIL**; Kacheln für Tempo, Signal, Tastung
@@ -102,7 +108,9 @@ Entwickelt von Dietmar, DN9REH. Bis Version 1.3.165 hieß das Programm „WSJT-X
   **FOLGE** (ab 1.3.204, ab Werk aus): für Schwund. Der Text wird als wahrscheinlichste Folge aus Punkten, Strichen und
   Pausen gelesen statt an einer Schwelle; er kommt rund 1,5 s später. Gemessen: bei 15 dB Schwund und gutem Signal 95 %
   statt 50 % der Wörter.
-  Aus der CW-Konsole noch nicht dabei: Stationsliste mit Mehrfach-Decoder, SEMI-QSO und Mithörton am PC.
+  **Einstellungen → Reiter „CW“** (ab 1.3.205): Decoder zur Wahl (Automatisch, nur der eigene, nur DeepCW), Lesen als
+  Folge, Tempo-Bereich, festes Tempo streng, unsichere Zeichen als „·“, Schriftgröße.
+  Aus der CW-Konsole noch nicht dabei: Stationsliste mit Mehrfach-Decoder, SEMI-QSO mit QSO-Baukasten und Mithörton am PC.
   Betriebszeichen in spitzen Klammern (`<AR>`, `<SK>`, `<KN>`).
   DeepCW-Modell: e04, https://github.com/e04/deepcw-engine, MIT-Lizenz (Ordner `deepcw`, siehe `deepcw/LICENSE`).
 - **APRS (Packet Radio, AX.25):** Knopf APRS, Menü Modus oder die Auswahl im Schreibfenster; daneben 1200 Baud (UKW in FM: 144,800 MHz,

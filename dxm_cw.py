@@ -244,7 +244,8 @@ class CwEmpfang:
         d.pitch_setzen(f, manuell=True)
         self.f = f
 
-    def regler(self, empf=None, breite=None, glatt=None, auto=None, deep=None, folge=None):
+    def regler(self, empf=None, breite=None, glatt=None, auto=None, deep=None, folge=None, nur_deep=None, wpm=None,
+               streng=None, unsicher=None):
         """Eingriff in den Decoder wie in der CW-Konsole: empf 0 robust … 3 sehr empfindlich, breite 0 sehr breit …
         2 automatisch … 4 sehr schmal, glatt 0 aus … 3 stark, auto: das Tempo der Station selbst nachführen,
         deep: der zweite Decoder DeepCW liest mit (je nach Signal gilt der bessere), folge: der Text kommt aus dem
@@ -252,9 +253,23 @@ class CwEmpfang:
         d = self.d
         if folge is not None:
             d.folge_setzen(folge)
-        if deep is not None and bool(deep) != self._deep_soll:
-            self._deep_soll = bool(deep)
-            d.modus_setzen("auto" if deep else "eigen")
+        if nur_deep is not None:
+            self._nur_deep = bool(nur_deep)
+        if streng is not None:
+            d.streng_setzen(streng)
+        if unsicher is not None:
+            d.unsicher_setzen(unsicher)
+        if wpm is not None and (int(wpm[0]), int(wpm[1])) != (d.wpm_min, d.wpm_max):
+            # Tempo-Bereich: gilt für die laufende Station sofort und für jede neue
+            d.wpm_min, d.wpm_max = int(wpm[0]), int(wpm[1])
+            d.tempo.p_min, d.tempo.p_max = 1200.0 / d.wpm_max, 1200.0 / d.wpm_min
+            self._bereich()
+        an = self._deep_soll if deep is None else bool(deep)
+        ziel = "eigen" if not an else ("deepcw" if getattr(self, "_nur_deep", False) else "auto")
+        if ziel != getattr(self, "_ziel", "eigen"):
+            self._ziel, self._deep_soll = ziel, an
+            d.modus_setzen(ziel)
+            deep = an
             if deep and d.modus == "eigen":                       # ließ sich nicht einschalten
                 fehler = ""
                 try:
@@ -263,6 +278,7 @@ class CwEmpfang:
                 except Exception as ex:
                     fehler = str(ex)
                 self.meldung = "DeepCW: %s" % (fehler or d.deep_fehler or "nicht verfügbar")
+                self._deep_soll, self._ziel = False, "eigen"
         if empf is not None:
             self._sperre = None                     # die Rauschsperre des Schreibfensters gilt hier nicht mehr
             d.empfindlichkeit_setzen(max(0, min(3, int(empf))))
@@ -333,6 +349,7 @@ class CwEmpfang:
             # weiter, die Bedienfläche bekommt einmal den Grund
             self.meldung = z.get("deepcw_fehler") or "DeepCW ist ausgefallen – es arbeitet nur der eigene Decoder."
             self._deep_soll = False
+            self._ziel = "eigen"
         self.f = float(z["pitch"]) if z["pitch"] else self._soll
         snr = z["snr"]
         self.guete = 0.0 if (snr is None or z["pitch"] is None) else float(max(0.0, min(100.0, 4.0 * snr)))

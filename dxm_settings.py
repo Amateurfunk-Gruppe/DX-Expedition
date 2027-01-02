@@ -98,6 +98,9 @@ class EinstellungenDialog(QDialog):
         import dxm_rotor                             # Rotor (PstRotator) und Antenne
         self.rotor_reiter = dxm_rotor.EinstellReiter(app)
         self.configuration_tabs.addTab(self.rotor_reiter, "Rotor")
+        import dxm_cw_einst                          # CW: Decoder-Auswahl, Tempo-Bereich, Schrift
+        self.cw_reiter = dxm_cw_einst.Reiter(app)
+        self.configuration_tabs.addTab(self.cw_reiter, "CW")
         try:
             import dxm_hamlib                    # „Hamlib aktualisieren“ / „Update rückgängig“ wie in WS
             self.hamlib_update = dxm_hamlib.HamlibUpdate(self, app)
@@ -686,6 +689,7 @@ class EinstellungenDialog(QDialog):
             dxm_frequenzen.setzen(self.app.E.m.get("Arbeitsfrequenzen"), c.get("Region", "ALL"))
         self.extra.uebernehmen()
         self.rotor_reiter.uebernehmen()
+        self.cw_reiter.uebernehmen()
         self.app.E.m["EinstGeo"] = bytes(self.saveGeometry().toBase64()).decode()
         self.app.E.speichern()
         super().accept()

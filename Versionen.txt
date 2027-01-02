@@ -3,6 +3,48 @@ DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.3.207  (02.01.2027 15:06)
+  - 2 in 1 – ein Logbuch für beides: DX Expedition liest das Logbuch der CW-Konsole mit. CW-QSOs zählen hier als
+    gearbeitet (Farben in der Bandaktivität, Stationen, Karte, AutoCall) und stehen im Stationsfenster in der
+    Zeile „Gearbeitet“ mit Band, CW, Datum und Uhrzeit.
+  - Reiter Logbuch: Die CW-QSOs stehen mit in der Liste und in den Zahlen darüber, zu finden auch über den Filter
+    „CW“. Unten steht, wie viele aus der CW-Konsole stammen. Ändern und löschen geht für sie in der CW-Konsole;
+    hier haben diese Zeilen keinen Löschknopf, und „CB-QSOs löschen“ fasst sie nicht an.
+  - Die Log-Datei der CW-Konsole wird nur gelesen, nichts wird kopiert. Hochgeladen (LoTW, QRZ.com, Cloudlog …)
+    werden CW-QSOs weiter von der CW-Konsole – so geht kein QSO doppelt hinaus. Nach dem Zurückkommen aus der
+    CW-Konsole ist das Logbuch sofort auf dem neuen Stand. Der Export aus DX Expedition enthält die CW-QSOs nicht;
+    den Export dafür hat die CW-Konsole.
+
+v1.3.206  (02.01.2027 14:52)
+  - 2 in 1 – CW ist jetzt die CW-Konsole: Ein Klick auf CW (Knopf oder Menü Modus) öffnet an derselben Stelle des
+    Bildschirms die CW-Konsole, so wie sie als eigenes Programm aussieht und arbeitet – mit Bandknöpfen, Suchlauf,
+    S-Meter, Wasserfall mit Rufzeichen, Stationsliste und Mehrfach-Decoder, Gegenstation mit Land und Richtung,
+    Bausteinen, SEMI-QSO, Contest, Karte, Logbuch, Üben und ihren Einstellungen. Sie liegt im neuen Ordner
+    „cwkonsole“ (Stand 1.0.178).
+  - Der Knopf „◀ DX EXPEDITION“ oben in der CW-Konsole (neben QSO und CONTEST) führt zurück; das Schließen der CW-
+    Konsole auch. Beim Wechsel gibt DX Expedition Funkgerät und Soundkarte frei und nimmt sie beim Zurückkommen
+    wieder – beide Programme können den Anschluss nicht gleichzeitig halten. Das dauert je ein bis zwei Sekunden.
+    DX Expedition bleibt dabei in der Betriebsart, in der es war. Während gesendet wird, wird nicht gewechselt.
+  - In CW gelten die Einstellungen und das Logbuch der CW-Konsole (dieselben wie im Einzelprogramm, falls es auf
+    dem Rechner ist). Die CW-Konsole hier hat schon das Tempo aus dem Rhythmus und liest mit dem DeepCW-Modell aus
+    dem Ordner „deepcw“; nach Updates sucht sie nicht selbst, sie kommt mit DX Expedition. QSOs aus der CW-Konsole
+    stehen noch nicht im Logbuch von DX Expedition.
+  - Einstellungen → CW: „Beim Wechsel nach CW die CW-Konsole öffnen“ (ab Werk ein). Aus: die einfache CW-Fläche
+    von DX Expedition wie bisher; die übrigen Einstellungen dieses Reiters gelten für sie. Installieren.bat
+    installiert zusätzlich pyserial (Verbindung der CW-Konsole zum Funkgerät).
+
+v1.3.205  (02.01.2027 14:24)
+  - Einstellungen: neuer Reiter „CW“. Decoder zur Wahl wie in der CW-Konsole: „Automatisch“ (eigener Decoder und
+    DeepCW, je nach Signal der bessere), „Nur der eigene Decoder“ oder „Nur DeepCW“. Der Schalter DEEPCW in der
+    CW-Fläche schaltet zwischen dieser Wahl und dem eigenen Decoder um. Dazu „Lesen als Folge“ (wie der Schalter
+    FOLGE).
+  - Im selben Reiter: Tempo-Bereich, in dem der Decoder das Tempo sucht (ab Werk 5 bis 50 WpM – ein enger Bereich
+    hilft bei schwachen Signalen), „Festes Tempo streng“ (bei AUTO aus ändert der Decoder Tempo und Takt nie),
+    „Unsichere Zeichen als · zeigen statt zu raten“ und die Schriftgröße in EMPFANG und GESENDET. Alles gilt nach
+    OK sofort, ohne Neustart.
+  - Aus der CW-Konsole noch nicht in den Einstellungen: QSO-Baukasten mit SEMI-QSO, Contest-Nummern, eigene Texte,
+    Lizenzklasse mit Sendesperre und Mehrfach-Decoder.
+
 v1.3.204  (02.01.2027 13:48)
   - CW – Tempo aus dem Rhythmus: Der Decoder rastete bei schwachem Signal manchmal auf 5 bis 7 WpM ein, obwohl die
     Station mit 22 oder 35 WpM gab, stellte sein Filter dann auf 25 Hz und fand nicht mehr heraus (nur

@@ -28,6 +28,7 @@ import dxm_cw
 import dxm_cw_ampel
 import dxm_cw_deepcw
 import dxm_cw_deutsch
+import dxm_cw_einst
 import dxm_cw_englisch
 import dxm_cw_klartext
 import dxm_cw_nachziehen
@@ -629,8 +630,11 @@ class CwFlaeche(QWidget):
        "stop_hg": "#4a1f1f" if dunkel else "#fde8e8", "stop": "#fca5a5" if dunkel else "#9b1c1c",
        "stop_rand": "#8a3a3a" if dunkel else "#e08a8a"})
         f = self.w.decodedTextBrowser.font()
+        groesse = dxm_cw_einst.lesen(self.w.E.m)["schrift"]
         for t in (self.rx, self.tx):
             t.setFont(f)
+            # die Schriftgröße aus den Einstellungen (Reiter „CW“) geht über die Vorgabe der Oberfläche
+            t.setStyleSheet("font-size: %dpt;" % groesse if groesse else "")
 
     # ------------------------------------------------------------------ Kommen und Gehen
     def betreten(self):
@@ -862,7 +866,18 @@ class CwFlaeche(QWidget):
             aus["deep"] = bool(m.get("deep", True))
             aus["folge"] = bool(m.get("folge", False))
         aus["deep"] = aus["deep"] and self.deep_da
+        # aus dem Reiter „CW“ der Einstellungen: welcher Decoder bei DEEPCW gilt, Tempo-Bereich, festes Tempo, unsichere Zeichen
+        e = dxm_cw_einst.lesen(self.w.E.m)
+        aus["nur_deep"] = e["decoder"] == "deepcw"
+        aus["wpm"] = (e["wpm_von"], e["wpm_bis"])
+        aus["streng"], aus["unsicher"] = e["streng"], e["unsicher"]
         return aus
+
+    def einstellungen_neu(self):
+        """Nach „OK“ in den Einstellungen: Schalter, Schrift und Decoder neu stellen."""
+        self._regler_zeigen()
+        self.stil()
+        self.w._frei_einst()
 
     def _regler_zeigen(self):
         r = self.regler()

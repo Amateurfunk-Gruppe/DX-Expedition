@@ -364,6 +364,11 @@ class Cat(QObject):
     def neu_verbinden(self):
         self.q.put(("neu", None))
 
+    def pause(self, an):
+        """Das Funkgerät freigeben (an=True) oder wieder übernehmen – für die Übergabe an die CW-Konsole, die den
+        Anschluss selbst braucht. Solange die Pause gilt, wird weder abgefragt noch neu verbunden."""
+        self.q.put(("pause", bool(an)))
+
     def band_spektrum(self, an):
         """Band-Spektrum (Scope-Daten des Funkgeräts) ein- oder ausschalten."""
         self.q.put(("band", bool(an)))
@@ -1145,6 +1150,18 @@ class Cat(QObject):
                 if art == "ende":
                     self._schliessen()
                     return
+                if art == "pause":
+                    self.pausiert = bool(wert)
+                    if wert:
+                        self._schliessen()
+                        self._status(False, "Funkgerät an die CW-Konsole abgegeben")
+                    else:
+                        self._oeffnen()
+                        self._verbindung_melden()
+                        naechste = 0
+                    continue
+                if getattr(self, "pausiert", False):
+                    continue
                 if art == "neu":
                     self._oeffnen()
                     self._verbindung_melden()
