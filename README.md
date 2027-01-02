@@ -114,6 +114,13 @@ Entwickelt von Dietmar, DN9REH. Bis Version 1.3.165 hieß das Programm „WSJT-X
   Signal ist so breit wie der Tonbereich – nur dort senden, wo Bildübertragung üblich ist (SSTV-Frequenzen) –
   und hat hohe Spitzen bei kleiner mittlerer Leistung: nach der Spitze aussteuern, ohne ALC-Ausschlag.
   Empfangen wird so ein Bild einfach im Ton-Wasserfall.
+- **Bild zu Klang** (Knopf im SSTV-Fenster): ein Bild hörbar machen – zum Anhören am PC und als WAV-Datei. Von links
+  nach rechts läuft die Zeit, von unten nach oben steigen die Töne, hell = laut. Einstellbar: Dauer (2 bis 60 s),
+  Tonbereich (40 bis 10000 Hz), Tonleiter (gleichmäßig oder musikalisch), Harmonie-Raster (Halbtöne, Dur, Moll,
+  Pentatonik, Dur- und Moll-Akkord, Obertöne) mit Grundton, Stereo-Breite, Lautstärke-Umfang, Qualität (schnell:
+  bis 64 Töne, 24 kHz; fein: bis 256 Töne, 48 kHz). Sieben mitgelieferte Vorlagen, eigene lassen sich speichern.
+  Gesendet wird von hier nichts – Musik gehört nicht auf die Amateurfunkbänder. Zum Anhören dient das
+  Standard-Wiedergabegerät von Windows; ist das die Soundkarte, über die das Programm sendet, wird nicht abgespielt.
 - **Logbuch:** JTTY als MODE MFSK mit SUBMODE JTTY (wie WSJT-X), PSK31, PSK63 und PSK125 als PSK mit SUBMODE, RTTY, HELL und SSTV unter ihrem Namen,
   Olivia als OLIVIA mit der Spielart als SUBMODE („OLIVIA 8/250“), Contestia als CONTESTI, MT63 als MT63, MFSK als MFSK mit
   SUBMODE („MFSK16“), THOR als THOR, DominoEX als DOMINO, CW als CW, APRS als PKT.

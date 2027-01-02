@@ -1235,6 +1235,11 @@ class FreiSteuerung:
                                        "Erst ansehen, dann senden.")
         self.sstvWasserfall.clicked.connect(self.wf_bild)
         g.addWidget(self.sstvWasserfall, 7, 0, 1, 2)
+        self.sstvKlang = QPushButton("Bild zu Klang …")
+        self.sstvKlang.setToolTip("Ein Bild hörbar machen: anhören und als WAV speichern – mit Tonleiter,\n"
+                                  "Harmonie-Raster und Stereo. Gesendet wird dabei nichts.")
+        self.sstvKlang.clicked.connect(self.bild_klang)
+        g.addWidget(self.sstvKlang, 8, 0, 1, 2)
         teiler.addWidget(r)
         teiler.setStretchFactor(0, 3)
         teiler.setStretchFactor(1, 2)
@@ -1550,6 +1555,17 @@ class FreiSteuerung:
             self.E.speichern()
             self.wf_bild_senden(d.grau, d.dauer.value(), d.f_von.value(), d.f_bis.value(), d.umdrehen.isChecked(),
                                 d.tauschen.isChecked(), os.path.basename(d.pfad))
+
+    def bild_klang(self):
+        """SSTV-Fenster, Knopf „Bild zu Klang …“: das Fenster zum Anhören und Speichern (gesendet wird dort nichts)."""
+        f = getattr(self, "_klang_fenster", None)
+        if f is None:
+            import dxm_bildklang_fenster
+            f = self._klang_fenster = dxm_bildklang_fenster.BildKlangFenster(self)
+        f.show()
+        f.raise_()
+        f.activateWindow()
+        return f
 
     def wf_bild_senden(self, grau, dauer, f_von, f_bis, umdrehen=False, tauschen=False, name=""):
         """Ein Bild (Feld Zeilen × Spalten, Helligkeit) als Wasserfall-Bild senden. Rückgabe: ob es hinausgeht."""

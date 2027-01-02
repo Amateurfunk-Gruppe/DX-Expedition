@@ -3,6 +3,37 @@ DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.3.203  (01.01.2027 20:04)
+  - Bild zu Klang: neues Fenster, Knopf „Bild zu Klang …“ im SSTV-Fenster (unter „Wasserfall-Bild …“). Es macht
+    ein Bild hörbar – zum Anhören am PC und als WAV-Datei. Das Bild wird wie ein Notenblatt gelesen: Von links
+    nach rechts läuft die Zeit, von unten nach oben steigen die Töne, hell = laut, schwarz = still. Gesendet wird
+    von hier nichts (Musik gehört nicht auf die Amateurfunkbänder); für das Bild im Wasserfall der Gegenstation
+    bleibt „Wasserfall-Bild …“.
+  - Einstellbar: Dauer (2 bis 60 s), Tonbereich (40 bis 10000 Hz), Tonleiter (gleichmäßig in Hz wie im Wasserfall
+    oder musikalisch in Halbtönen wie auf der Klaviatur), Lautstärke-Umfang (20 bis 60 dB zwischen Weiß und dem
+    dunkelsten Grau), „Hell und Dunkel tauschen“ und „Zeit läuft von oben nach unten (wie im Wasserfall)“. Ein
+    durchsichtiger Bildgrund bleibt still.
+  - Harmonie-Raster: Jeder Ton rastet auf den nächsten Ton einer Tonart ein – Halbtöne, Dur, Moll, Pentatonik,
+    Dur- oder Moll-Akkord auf wählbarem Grundton – oder auf die Obertöne des Grundtons. Bildzeilen, die auf
+    denselben Ton fallen, werden zusammengelegt. Das Bild klingt dann nach Akkorden und Läufen statt nach
+    Rauschen; die Vorschau zeigt die Stufen der Tonart.
+  - Stereo: Jeder Ton bekommt einen festen Platz zwischen links und rechts, die Breite ist einstellbar (ganz links
+    am Regler: Mono). Qualität: „schnell“ (bis 64 Töne, 24 kHz) zum Probehören, „fein“ (bis 256 Töne, 48 kHz) für
+    das Ergebnis. Gerechnet wird im Hintergrund mit Fortschrittsbalken; „Stopp“ bricht ab. Ein schon gerechneter
+    Klang wird zum Speichern nicht noch einmal gerechnet.
+  - Vorlagen: sieben mitgelieferte (von „Schlicht – wie im Wasserfall“ bis „Wind und Rauschen“) stellen alle
+    Regler auf einmal; eigene lassen sich unter einem Namen speichern und wieder löschen. Die letzten
+    Einstellungen und das letzte Bild merkt sich das Fenster.
+  - Anhören geht über das Standard-Wiedergabegerät von Windows. Ist das die Soundkarte, über die das Programm
+    sendet, wird nicht abgespielt – sonst ginge der Klang ans Funkgerät; die Zeile im Fenster sagt es. Ist fürs
+    Senden kein eigenes Gerät gewählt, wird vorher gefragt. „Als WAV speichern …“ schreibt 16 Bit, mit Stereo zwei
+    Kanäle.
+  - Gemessen am Klang: Die Töne liegen auf ihrer Sollfrequenz (unter 1 Hz daneben), durchgehende Töne sind rein
+    (15 Hz daneben über 100 dB leiser), mittleres Grau ist bei 40 dB Umfang 20,0 dB leiser als Weiß. Mit
+    C-Dur-Raster liegen alle Spektrallinien auf Tönen der Leiter (größter Abstand 3 Cent). Im Spektrogramm steht
+    das Bild (Übereinstimmung mit der Vorlage 0,99). Die Spitze liegt bei 0,89 (−1 dB), Anfang und Ende schwellen
+    weich an und ab.
+
 v1.3.202  (01.01.2027 19:12)
   - RR73 noch einmal für eine schon geloggte Station: Wiederholt sie ihr „R + Rapport“, obwohl das QSO im Logbuch
     steht, ist mein RR73 bei ihr nicht angekommen. Bisher bekam sie es nur noch einmal, solange sie im Feld „DX
