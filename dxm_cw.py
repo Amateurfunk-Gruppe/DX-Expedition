@@ -188,6 +188,9 @@ class CwEmpfang:
         self.lock = "suche"
         self.snr = None
         self.filter_hz = None
+        self.quelle = ""                # welcher Decoder zuletzt gelesen hat: "eigener" oder "DeepCW" ("" = nur der eigene)
+        self.meldung = ""               # Hinweis an die Bedienfläche (DeepCW fällt aus) – wird dort abgeholt und geleert
+        self._deep_soll = False
         self._bereich()
 
     # ----- Einstellungen -----
@@ -241,10 +244,25 @@ class CwEmpfang:
         d.pitch_setzen(f, manuell=True)
         self.f = f
 
-    def regler(self, empf=None, breite=None, glatt=None, auto=None):
+    def regler(self, empf=None, breite=None, glatt=None, auto=None, deep=None, folge=None):
         """Eingriff in den Decoder wie in der CW-Konsole: empf 0 robust … 3 sehr empfindlich, breite 0 sehr breit …
-        2 automatisch … 4 sehr schmal, glatt 0 aus … 3 stark, auto: das Tempo der Station selbst nachführen."""
+        2 automatisch … 4 sehr schmal, glatt 0 aus … 3 stark, auto: das Tempo der Station selbst nachführen,
+        deep: der zweite Decoder DeepCW liest mit (je nach Signal gilt der bessere), folge: der Text kommt aus dem
+        Lesen als Folge (dxm_cw_folge) statt aus der Schwelle."""
         d = self.d
+        if folge is not None:
+            d.folge_setzen(folge)
+        if deep is not None and bool(deep) != self._deep_soll:
+            self._deep_soll = bool(deep)
+            d.modus_setzen("auto" if deep else "eigen")
+            if deep and d.modus == "eigen":                       # ließ sich nicht einschalten
+                fehler = ""
+                try:
+                    import dxm_cw_deepcw
+                    fehler = dxm_cw_deepcw.vorhanden()[1]
+                except Exception as ex:
+                    fehler = str(ex)
+                self.meldung = "DeepCW: %s" % (fehler or d.deep_fehler or "nicht verfügbar")
         if empf is not None:
             self._sperre = None                     # die Rauschsperre des Schreibfensters gilt hier nicht mehr
             d.empfindlichkeit_setzen(max(0, min(3, int(empf))))
@@ -309,6 +327,12 @@ class CwEmpfang:
                     pass
         z = self.d.zustand()
         self.lock, self.snr, self.filter_hz = z["lock"], z["snr"], z.get("filter_hz")
+        self.quelle = z["quelle"] if z["modus"] != "eigen" else ""
+        if self._deep_soll and z["modus"] == "eigen":
+            # DeepCW ist im Betrieb ausgefallen (sein Prozess wurde beendet oder antwortet nicht): der Decoder liest allein
+            # weiter, die Bedienfläche bekommt einmal den Grund
+            self.meldung = z.get("deepcw_fehler") or "DeepCW ist ausgefallen – es arbeitet nur der eigene Decoder."
+            self._deep_soll = False
         self.f = float(z["pitch"]) if z["pitch"] else self._soll
         snr = z["snr"]
         self.guete = 0.0 if (snr is None or z["pitch"] is None) else float(max(0.0, min(100.0, 4.0 * snr)))
@@ -316,4 +340,9 @@ class CwEmpfang:
         return "".join(aus)
 
     def schliessen(self):
-        pass
+        deep = self.d.deep
+        if deep is not None:                                    # der Prozess von DeepCW endet mit dem Empfänger
+            try:
+                deep.beenden()
+            except Exception:
+                pass

@@ -3,6 +3,36 @@ DX Expedition – Versionen
 Die Versionsnummer steht oben im Fenstertitel und unter Hilfe → Über.
 Bei jeder neuen Lieferung wird die letzte Zahl um 1 erhöht.
 
+v1.3.204  (02.01.2027 13:48)
+  - CW – Tempo aus dem Rhythmus: Der Decoder rastete bei schwachem Signal manchmal auf 5 bis 7 WpM ein, obwohl die
+    Station mit 22 oder 35 WpM gab, stellte sein Filter dann auf 25 Hz und fand nicht mehr heraus (nur
+    Buchstabensalat). Neu ist eine zweite Meinung: Die Punktlänge wird aus dem Rhythmus des Signals bestimmt, ohne
+    Schwelle (neue Datei dxm_cw_rhythmus.py). Der Decoder nimmt ein langsameres Tempo nur noch an, wenn der
+    Rhythmus nicht widerspricht, und stellt sich um, wenn der Rhythmus zweimal hintereinander klar ein anderes
+    Tempo zeigt. Bei Dauerton, reinem Rauschen und zwei gleich starken Stationen gibt der Rhythmus keine Meinung
+    ab – dann bleibt alles wie bisher. AUTO aus (festes Tempo) bleibt fest.
+  - CW – DEEPCW: neuer Schalter in der Karte DECODER, ab Werk ein. Ein zweiter Decoder liest mit (DeepCW, ein
+    trainiertes neuronales Netz, wie in der CW-Konsole); je nach Signal gilt der bessere, bei schwachen Signalen
+    meist DeepCW. Unter LOCK steht, welcher Decoder gerade gilt. DeepCW läuft in einem eigenen Prozess; fällt er
+    aus, liest der eigene Decoder allein weiter, und die Statuszeile nennt den Grund.
+  - DeepCW braucht den neuen Ordner „deepcw“ (Modell, 15 MB) und das Python-Paket onnxruntime. Installieren.bat
+    installiert onnxruntime und bietet die nötige Visual-C++-Laufzeit von Microsoft an. Fehlt eins davon, ist der
+    Schalter nicht zu sehen, und das Programm sagt beim ersten Wechsel nach CW einmal, was fehlt. Modell: e04,
+    https://github.com/e04/deepcw-engine, Stand 14.12.2026, MIT-Lizenz (deepcw/LICENSE).
+  - CW – FOLGE: neuer Schalter in der Karte DECODER, ab Werk aus, gedacht für Schwund. Der Text wird als
+    wahrscheinlichste Folge aus Punkten, Strichen und Pausen gelesen statt an einer Schwelle (neue Datei
+    dxm_cw_folge.py): Der Pegel der Station wird dem Schwund nachgeführt, das Rauschen neben dem Ton gemessen. Ein
+    Punkt, der im Schwund fast untergeht, kippt so nicht das ganze Zeichen. Der Text kommt rund 1,5 s später. Mit
+    DEEPCW zusammen gilt bei schwachem Signal weiter DeepCW.
+  - Gemessen mit 172 Testsignalen (101 Minuten, Maschinen- und Handtastung, 16 bis 35 WpM, Rauschen, Schwund;
+    Rauschabstand bezogen auf 500 Hz), richtig gelesene Wörter bisher → jetzt mit DEEPCW: +3 dB 79 → 99 %, 0 dB 70
+    → 95 %, -3 dB 23 → 73 %. Nur der eigene Decoder: +3 dB 79 → 97 %. Mit FOLGE bei 15 dB Schwund und gutem Signal
+    50 → 95 %. Aus reinem Rauschen entsteht wie bisher so gut wie kein Text. Geprüft mit Testsignalen, noch nicht
+    im Funkbetrieb.
+  - Karte – Stations-Fenster: neue Zeile „Gearbeitet“. Sie nennt, wann die Station gearbeitet wurde – je Band und
+    Betriebsart das letzte QSO mit Datum und Uhrzeit (UTC); das Band, auf dem die Station gerade gehört wird,
+    steht vorn und grün. Ohne QSO im Logbuch: „noch nicht“.
+
 v1.3.203  (01.01.2027 20:04)
   - Bild zu Klang: neues Fenster, Knopf „Bild zu Klang …“ im SSTV-Fenster (unter „Wasserfall-Bild …“). Es macht
     ein Bild hörbar – zum Anhören am PC und als WAV-Datei. Das Bild wird wie ein Notenblatt gelesen: Von links

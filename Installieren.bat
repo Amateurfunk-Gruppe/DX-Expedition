@@ -1,5 +1,5 @@
 @echo off
-rem Einmalig: Python (falls noetig), Qt-Bibliothek (PyQt5) und numpy fuer DX Expedition installieren
+rem Einmalig: Python (falls noetig), Qt-Bibliothek (PyQt5), numpy und onnxruntime (DeepCW) fuer DX Expedition installieren
 setlocal EnableDelayedExpansion
 cd /d "%~dp0"
 title DX Expedition - Installation
@@ -84,6 +84,31 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
+
+rem ---- 3b. Zweiter CW-Decoder DeepCW: onnxruntime und die Visual C++ Laufzeit -----
+echo.
+echo  Installiere onnxruntime fuer den zweiten CW-Decoder DeepCW ...
+%PY% -m pip install --user --upgrade --disable-pip-version-check onnxruntime
+if errorlevel 1 (
+  echo  onnxruntime liess sich nicht installieren - DX Expedition laeuft trotzdem, CW nur mit dem eigenen Decoder.
+)
+rem  onnxruntime braucht die Visual C++ Laufzeit ab 14.40
+set "VCMINOR=0"
+for /f %%V in ('powershell -NoProfile -Command "$f=Get-Item $env:SystemRoot\System32\msvcp140.dll -ErrorAction SilentlyContinue; if ($f) { $f.VersionInfo.FileVersionRaw.Minor } else { 0 }"') do set "VCMINOR=%%V"
+echo  Visual C++ Laufzeit in Windows: 14.%VCMINOR%
+if %VCMINOR% GEQ 40 goto :vc_da
+echo  Fuer DeepCW wird eine neuere Visual C++ Laufzeit gebraucht (ab 14.40).
+choice /C JN /M " Jetzt von Microsoft laden und installieren (Windows fragt nach dem Administratorrecht)"
+if errorlevel 2 goto :vc_da
+set "VCEXE=%TEMP%\vc_redist.x64.exe"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol='Tls12'; Invoke-WebRequest -UseBasicParsing 'https://aka.ms/vs/17/release/vc_redist.x64.exe' -OutFile '%VCEXE%'"
+if exist "%VCEXE%" (
+  "%VCEXE%" /install /passive /norestart
+  del "%VCEXE%" >nul 2>nul
+) else (
+  echo  Download hat nicht geklappt - DX Expedition laeuft trotzdem, CW nur mit dem eigenen Decoder.
+)
+:vc_da
 
 rem ---- 4. Sprachausgabe: Piper mit der Stimme Thorsten -------------------------
 rem  Gibt es schon (eigener Ordner piper oder der vom Amateurfunk-Trainer): nichts tun.

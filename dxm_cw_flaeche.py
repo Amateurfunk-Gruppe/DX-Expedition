@@ -26,6 +26,7 @@ from PyQt5.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QFormLayou
 
 import dxm_cw
 import dxm_cw_ampel
+import dxm_cw_deepcw
 import dxm_cw_deutsch
 import dxm_cw_englisch
 import dxm_cw_klartext
@@ -47,7 +48,7 @@ PLATZHALTER = "{MYCALL} {CALL} {RST} {NAME} {QTH} {MYNAME} {MYQTH} {MYLOC} {GM} 
 EMPF_KURZ = ["robust", "normal", "empfindl.", "sehr empf."]
 BREITE_KURZ = ["s. breit", "breit", "autom.", "schmal", "s. schmal"]
 GLATT_KURZ = ["aus", "leicht", "mittel", "stark"]
-REGLER = {"empf": 1, "breite": 2, "glatt": 0, "auto": True}
+REGLER = {"empf": 1, "breite": 2, "glatt": 0, "auto": True, "deep": True, "folge": False}
 BK_FOLGE = ["semi", "full", "aus"]
 BK_NAME = {"semi": "SEMI", "full": "FULL", "aus": "AUS"}
 LOCK_NAME = {"lock": "LOCK", "schwach": "SCHWACH", "suche": "SUCHE"}
@@ -229,6 +230,8 @@ class Eingabe(QLineEdit):
 
 
 class CwFlaeche(QWidget):
+    deep_gemeldet = False               # der Hinweis, dass DeepCW nicht eingerichtet ist, kam in diesem Programmlauf schon
+
     def __init__(self, w, lesefenster):
         super().__init__()
         self.w = w
@@ -507,18 +510,30 @@ class CwFlaeche(QWidget):
         self.k_auto = self._knopf("AUTO", _t("Das Tempo der Station selbst nachführen. Aus: das Tempo von jetzt bleibt fest "
                                              "(hilft bei schwachen Signalen)."), lambda _an: self._regler_geaendert("auto"),
                                   schalter=True)
+        # Der zweite Decoder DeepCW: den Schalter gibt es nur, wenn Modell und onnxruntime da sind
+        self.deep_da, self.deep_fehlt = dxm_cw_deepcw.vorhanden()
+        self.k_deep = self._knopf("DEEPCW", _t("Ein zweiter Decoder liest mit: DeepCW, ein trainiertes neuronales Netz. Je "
+                                               "nach Signal gilt der bessere – bei schwachen und schwankenden Signalen "
+                                               "meist DeepCW. Aus: nur der eigene Decoder."),
+                                  lambda _an: self._regler_geaendert("deep"), schalter=True)
+        self.k_deep.setVisible(self.deep_da)
+        self.k_folge = self._knopf(_t("FOLGE"), _t("Für Schwund: Der Text wird als wahrscheinlichste Folge aus Punkten, Strichen und "
+                                                  "Pausen gelesen statt an einer Schwelle. Ein Punkt, der im Schwund fast "
+                                                  "untergeht, kippt dann nicht das ganze Zeichen. Der Text kommt rund 1,5 "
+                                                  "Sekunden später."), lambda _an: self._regler_geaendert("folge"), schalter=True)
         self.k_berichtigen = self._knopf(_t("BERICHTIGEN"), _t("Im Klartext ein einzelnes verlesenes Wort durch das ersetzen, "
                                                                "das daneben mehrmals sauber kam (CQ CQ CQ, ein Rufzeichen "
                                                                "zweimal)."), self._schalter_geaendert, schalter=True)
         self.k_berichtigen.setChecked(bool(m.get("CwBerichtigen", True)))
         self.k_mitschnitt = self._knopf(_t("MITSCHNITT"), _t("Die letzten %d Sekunden Ton als WAV-Datei sichern.") % MITSCHNITT_S,
                                         self._mitschnitt)
-        for k in (self.k_auto, self.k_berichtigen, self.k_mitschnitt):
+        for k in (self.k_auto, self.k_deep, self.k_folge, self.k_berichtigen, self.k_mitschnitt):
             r.addWidget(k, 1)
         dv.addLayout(r)
         r = QHBoxLayout()
         r.setSpacing(6)
-        self.k_lock = Kachel("LOCK", _t("Hat der Decoder eine Station gefasst?"))
+        self.k_lock = Kachel("LOCK", _t("Hat der Decoder eine Station gefasst? Mit DeepCW steht darunter, welcher Decoder "
+                                        "gerade gilt.") if self.deep_da else _t("Hat der Decoder eine Station gefasst?"))
         self.k_pitch = Kachel("PITCH", _t("Tonhöhe der Station. Klick: das Funkgerät so nachziehen, dass die Station genau auf "
                                           "dem CW-Ton liegt – dann sendest du genau auf ihrer Frequenz."), klickbar=True)
         self.k_afc = Kachel("AFC", _t("Der Decoder folgt der Tonhöhe der Station (±150 Hz). Klick: ein oder aus."), klickbar=True)
@@ -639,6 +654,9 @@ class CwFlaeche(QWidget):
         self.stil()
         self._funk_waehlen(bool(w.E.m.get("CwFunk", True)), beim_betreten=True)
         self._regler_zeigen()
+        if not self.deep_da and not CwFlaeche.deep_gemeldet:
+            CwFlaeche.deep_gemeldet = True              # einmal je Programmlauf sagen, warum der Schalter DEEPCW fehlt
+            w.status(_t("DeepCW (der zweite CW-Decoder) ist nicht eingerichtet: %s") % _t(self.deep_fehlt), 15000)
         self._tasten_zeigen()
         self._vorschau()
         self.anzeigen()
@@ -841,6 +859,9 @@ class CwFlaeche(QWidget):
                 except (TypeError, ValueError):
                     pass
             aus["auto"] = bool(m.get("auto", True))
+            aus["deep"] = bool(m.get("deep", True))
+            aus["folge"] = bool(m.get("folge", False))
+        aus["deep"] = aus["deep"] and self.deep_da
         return aus
 
     def _regler_zeigen(self):
@@ -851,6 +872,8 @@ class CwFlaeche(QWidget):
                 s.setValue(r[k])
                 lab.setText(_t(namen[r[k]]))
             self.k_auto.setChecked(r["auto"])
+            self.k_deep.setChecked(r["deep"])
+            self.k_folge.setChecked(r["folge"])
         finally:
             self._laedt = False
 
@@ -859,6 +882,10 @@ class CwFlaeche(QWidget):
             return
         r = {k: s.value() for k, (s, _lab, _n) in self.regler_teile.items()}
         r["auto"] = self.k_auto.isChecked()
+        r["folge"] = self.k_folge.isChecked()
+        alt = self.w.E.m.get("CwRegler")
+        # ohne DeepCW bleibt die gespeicherte Wahl stehen (der Schalter ist dann nicht zu sehen)
+        r["deep"] = self.k_deep.isChecked() if self.deep_da else bool(alt.get("deep", True) if isinstance(alt, dict) else True)
         for k, (s, lab, namen) in self.regler_teile.items():
             lab.setText(_t(namen[s.value()]))
         self.w.E.m["CwRegler"] = r
@@ -1229,7 +1256,9 @@ class CwFlaeche(QWidget):
         self.k_qso.setToolTip("\n".join(gruende) or _t("Klappt ein QSO mit der Station, die gerade zu hören ist?"))
         # Decoder
         ton = cw.get("pitch")
-        self.k_lock.setzen(LOCK_NAME.get(lock, "SUCHE"), "", {"lock": ampel["gut"], "schwach": ampel["mittel"]}.get(lock))
+        quelle = cw.get("quelle") if gefasst else ""
+        self.k_lock.setzen(LOCK_NAME.get(lock, "SUCHE"), {"DeepCW": "DeepCW", "eigener": _t("eigener")}.get(quelle, ""),
+                           {"lock": ampel["gut"], "schwach": ampel["mittel"]}.get(lock))
         self.k_pitch.setzen("%d Hz" % round(ton) if ton else "–", _t("Soll %d Hz") % w.RxFreqSpinBox.value())
         afc = w.freiAfc.isChecked()
         self.k_afc.setzen(_t("EIN") if afc else _t("AUS"))

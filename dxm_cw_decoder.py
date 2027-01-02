@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """CW-Decoder der CW-Konsole – für DX Expedition übernommen (Stand der CW-Konsole 1.0.178, Dateien vom 29.12.2026).
 Geändert sind nur die Namen der eingebundenen Module (dxm_cw_morse, dxm_cw_woerter statt cwk_morse, cwk_cty, cwk_text).
-Die zweite Stufe DeepCW der CW-Konsole gehört nicht dazu; hier arbeitet der eigene Decoder allein (modus="eigen").
+Der zweite Decoder DeepCW (dxm_cw_deepcw) liest mit, wenn er eingeschaltet und vorhanden ist (modus="auto"); sonst
+arbeitet der eigene Decoder allein (modus="eigen"). Dazugekommen ist das Tempo aus dem Rhythmus (dxm_cw_rhythmus).
 
 Ablauf (12 000 Abtastungen je Sekunde von der Soundkarte):
 1. AFC-Suche: gemitteltes Spektrum (4096er FFT); das stärkste Signal im Suchbereich (ab Werk 300–1200 Hz)
@@ -27,6 +28,8 @@ from collections import deque
 import numpy as np
 
 import dxm_cw_morse as cwk_morse
+import dxm_cw_folge
+import dxm_cw_rhythmus
 
 RATE = 12000
 DEZ = 24                       # 12 000 → 500 Abtastungen/s
@@ -81,6 +84,14 @@ SPERRE_PEGEL_SIGMA = 8.0       # … wenn die letzten Elemente so viele σ über
 SPERRE_Q_HALTEN = 4.5          # dq so hoch: das Signal steht klar über dem Rauschen nebenan …
 SPERRE_Q_MERK = 2.5            # … ein kurzes Absinken von dq schließt nicht, wenn es so viele s vorher noch oben war
 SPERRE_Q_DP = 5.0              # … und das Trennmaß im 2-s-Fenster mindestens so hoch ist
+# Zweite Meinung zum Tempo: die Punktlänge aus dem Rhythmus der letzten Sekunden (dxm_cw_rhythmus). Ihr wird nur getraut,
+# wenn der Abfall der Selbstähnlichkeit klar zum Muster einer Tastung passt (Rauschen: unter 0,35; Dauerton: 0,4).
+RH_FENSTER = 6.0               # so viele Sekunden Basisband werden dafür vorgehalten
+RH_PASSUNG = 0.80              # Passung zum Muster mindestens
+RH_ANTEIL = 0.25               # Anteil des Signals an der Leistung mindestens
+RH_TIEFE = (0.35, 0.85)        # Tasttiefe: darunter Dauerton, darüber nur einzelne Zeichen in langer Stille
+RH_FAKTOR = 1.6                # das gelernte Tempo gilt als falsch, wenn es um mehr als diesen Faktor abweicht
+RH_BANK = 1.5                  # die Filterbank darf kein Tempo vorschlagen, das um mehr als diesen Faktor langsamer ist
 
 
 def _tiefpass(fc, taps=TAPS, fs=RATE):
@@ -1043,7 +1054,7 @@ class Decoder:
         self.deep = deepcw
         if self.deep is None and modus != "eigen":
             try:
-                import cwk_deepcw
+                import dxm_cw_deepcw as cwk_deepcw
                 self.deep = cwk_deepcw.DeepCw()
             except Exception:
                 self.deep = None
@@ -1105,6 +1116,15 @@ class Decoder:
         self.bank_takt = 0
         self.bank_folge = 0
         self.langsam_folge = 0
+        self.rh_z = deque()                  # Basisband der letzten RH_FENSTER Sekunden (für das Tempo aus dem Rhythmus)
+        self.rh_n = 0
+        self.rh_vor = None                   # Punktlänge (ms) der vorigen Schätzung, wenn ihr zu trauen war
+        # Lesen als Folge (dxm_cw_folge): liest mit, sobald das Tempo steht; ist es eingeschaltet, gilt sein Text an
+        # der Stelle des Textes aus der Schwelle
+        self.folge = dxm_cw_folge.Leser(FS2)
+        self.folge_t0 = None                 # Zeit (s, Zeitbasis des Decoders) des ersten Werts im Leser
+        self.folge_u = None                  # Punktlänge (ms) für das Lesen als Folge
+        self.rh_folge = 0                    # so viele Schätzungen hintereinander sagen dasselbe
         self.q_sig = 0.0                     # typischer Abstand der Elemente zum Rauschen nebenan
         self.q_abfall = math.exp(-1.0 / (8.0 * FS2))
         self.rn_rest = np.zeros(0)
@@ -1248,7 +1268,7 @@ class Decoder:
         """"auto", "eigen" oder "deepcw" – im laufenden Betrieb umschaltbar."""
         if modus != "eigen" and self.deep is None:
             try:
-                import cwk_deepcw
+                import dxm_cw_deepcw as cwk_deepcw
                 d = cwk_deepcw.DeepCw()
                 self.deep = d if d.verfuegbar else None
             except Exception:
@@ -1352,6 +1372,9 @@ class Decoder:
 
     def ende(self):
         """Am Dateiende: alles Offene ausgeben (auch was DeepCW noch zurückhält)."""
+        if getattr(self, "folge_an", False) and self.folge_t0 is not None and not self.lernen:
+            self._folge_lesen(alles=True)
+            self.mischer.eigen(self.zz / FS2, " ")
         if self.deep is not None and self.gefasst and self.modus != "eigen":
             self.mischer.deep(self.deep.schritt(ende=True), 1e18)
         t = self.mischer.freigeben(self.zz / FS2, ende=True)
@@ -1736,12 +1759,13 @@ class Decoder:
         return db
 
     def _fuer_deepcw(self, bb_neu):
-        """Nur das gefasste Signal, schmal gefiltert und auf 700 Hz gesetzt, an DeepCW geben."""
+        """Nur das gefasste Signal, schmal gefiltert und auf 700 Hz gesetzt, an DeepCW geben (ein Modell mit schmalem
+        Ausschnitt nennt seine eigene Tonlage)."""
         n = len(bb_neu)
         alle = np.concatenate((self.bb_deep, bb_neu))
         gef = np.convolve(alle, self.h_deep, mode="valid")[-n:]
         self.bb_deep = alle[-(TAPS - 1):]
-        w = 2 * math.pi * 700.0 / RATE
+        w = 2 * math.pi * float(getattr(self.deep, "ton_hz", 700.0)) / RATE
         ph = self.phase700 + w * np.arange(n)
         self.phase700 = float((self.phase700 + w * n) % (2 * math.pi))
         self.deep.zufuegen(np.real(gef * np.exp(1j * ph)).astype(np.float32), (self.t + n) / float(RATE))
@@ -1780,7 +1804,10 @@ class Decoder:
             self.schwach_seit = (getattr(self, "schwach_seit", 0.0) + 0.1) if schwach else 0.0
             ab = getattr(self, "durchgang_ab", None)
             jung = ab is not None and 0.0 <= t - ab < 1.0             # ein Durchgang hat eben begonnen
-            if self.wahl != "d" and (self.schwach_seit >= 0.5 or schwund > 8.0 or self.schnell):
+            # Mit dem Lesen als Folge ist Schwund allein kein Grund für DeepCW – das Folge-Verfahren führt den Pegel
+            # der Station nach und liest Schwund bei gutem Signal besser. Es bleibt das schwache Signal.
+            mit_folge = getattr(self, "folge_an", False)
+            if self.wahl != "d" and (self.schwach_seit >= 0.5 or ((schwund > 8.0 or self.schnell) and not mit_folge)):
                 q = "d"
                 if self.schwach_seit >= 0.5:
                     seit = t - self.schwach_seit                      # gilt von Beginn der schwachen Strecke an
@@ -1928,6 +1955,19 @@ class Decoder:
         """Mehrere Filterlängen nebenher: wo trennt sich Signal vom Rauschen am besten? Bei schwachen Signalen
         liegt das Maximum etwa bei der Punktlänge – so kann das Tempo nicht ins Rauschen „davonlaufen“."""
         alle = self._ausblenden(alle)
+        self.rh_z.append(alle[-n:].copy())
+        self.rh_n += n
+        while self.rh_n - len(self.rh_z[0]) >= RH_FENSTER * FS2:
+            self.rh_n -= len(self.rh_z.popleft())
+        if getattr(self, "folge_an", False):
+            if self.folge_t0 is None:
+                self.folge_t0 = self.zz / FS2
+            self.folge.dazu(self.rh_z[-1])
+            if self.folge.faellig():
+                if self.lernen:
+                    self.folge.seit = 0
+                else:
+                    self._folge_lesen()
         for i, L in enumerate(BANK):
             a, _ = self._amplituden(alle, n, L)
             self.bank_fen[i] = np.concatenate((self.bank_fen[i], a))[-int(3.0 * FS2):]
@@ -1940,12 +1980,27 @@ class Decoder:
             return
         i = int(np.argmax(self.bank_d))
         t_bank = BANK[i] * MS
+        # Zweite Meinung: die Punktlänge aus dem Rhythmus. Zählt erst, wenn zwei Schätzungen hintereinander dasselbe sagen.
+        rh = self._rhythmus()
+        if rh and self.rh_vor and abs(math.log(rh / self.rh_vor)) < math.log(1.2):
+            self.rh_folge += 1
+        else:
+            self.rh_folge = 1 if rh else 0
+        self.rh_vor = rh
+        if rh:                                # Tempo für das Lesen als Folge: nur aus dem Rhythmus, träge nachgeführt
+            fu = getattr(self, "folge_u", None)
+            self.folge_u = rh if fu is None or abs(math.log(rh / fu)) > math.log(1.15) else 0.7 * fu + 0.3 * rh
         # nur bei schwachem Signal: ist schon der kürzeste Filter klar getrennt, stimmt das Tempo aus den Längen
         # (ein Nachbarsignal ließe sonst die langen Filter besser aussehen)
         schwach = self.snr_glatt is None or self.snr_glatt < 14.0
         vorschlag = (schwach and self.bank_d[0] < 5.5 and self.bank_d[i] > self._tor(BANK[i]) + 0.3
                      and t_bank > 1.8 * self.tempo.punkt and self.bank_d[i] > 1.15 * self.dp and self.ohne_marke < 2.0
                      and not self.tempo.passt())
+        # Im Rauschen trennt der längste Filter immer am besten – auch wenn die Station viel schneller gibt. Sagt der
+        # Rhythmus klar ein schnelleres Tempo, gilt der Vorschlag der Bank nicht (sonst: Tempo 6 WpM statt 22, das
+        # Filter wird 25 Hz schmal, verschleift alle Punkte, und der Decoder findet nicht mehr heraus).
+        if vorschlag and rh and t_bank > RH_BANK * rh:
+            vorschlag = False
         # erst wenn die Bank 1,5 s lang dasselbe sagt (ein Nachbarsignal oder die Regelung des Funkgeräts
         # lässt sonst kurz die langen Filter besser aussehen)
         self.bank_folge = (self.bank_folge + 1) if vorschlag and i == getattr(self, "bank_i", -1) else (1 if vorschlag else 0)
@@ -1964,6 +2019,48 @@ class Decoder:
             an = g[2]
             self.tempo.roh_an = deque(an[-12:], maxlen=12)
             self.tempo._neu_takten(g[0], g[1])
+            return
+        # Dasselbe bei schwachem Signal, wo der kurze Filter nichts mehr trennt: Der Rhythmus sagt zweimal hintereinander
+        # klar ein anderes Tempo, und die gelesenen Elemente zeigen kein Muster, das zum gelernten Tempo passt.
+        if (rh and self.rh_folge >= 2 and not self.tempo.fest and not self.tempo.passt()
+                and abs(math.log(rh / self.tempo.punkt)) > math.log(RH_FAKTOR)):
+            self.rh_folge = 0
+            self.tempo.zuruecksetzen(1200.0 / rh)
+            self.tempo.begrenzen = True
+
+    def folge_setzen(self, an):
+        """Lesen als Folge ein oder aus. Ein: der Text kommt aus dem Folge-Verfahren (rund 1,5 s später als aus der
+        Schwelle), die Schwelle liefert weiter Tempo, Tonhöhe, Sperre und die Anzeige."""
+        an = bool(an)
+        if an != getattr(self, "folge_an", False):
+            self.folge_an = an
+            self.folge.neu()
+            self.folge_t0 = None
+
+    def _folge_lesen(self, alles=False):
+        u = getattr(self, "folge_u", None)
+        if u is None:                         # noch kein Rhythmus erkannt: es gibt nichts zu lesen
+            self.folge.seit = 0
+            return
+        try:
+            zeichen = self.folge.lesen(u / 1000.0, alles)
+        except Exception:
+            return
+        for c, b, _e in zeichen:
+            self.mischer.eigen(self.folge_t0 + b, c)
+
+    def _rhythmus(self):
+        """Punktlänge (ms) aus dem Rhythmus der letzten Sekunden, wenn ihr zu trauen ist – sonst None."""
+        if self.rh_n < dxm_cw_rhythmus.MIN_S * FS2:
+            return None
+        try:
+            e = dxm_cw_rhythmus.einheit(np.concatenate(self.rh_z), FS2)
+        except Exception:
+            return None
+        if (e is None or e["passung"] < RH_PASSUNG or e["anteil"] < RH_ANTEIL
+                or not RH_TIEFE[0] <= e["tiefe"] <= RH_TIEFE[1]):
+            return None
+        return min(self.tempo.p_max, max(self.tempo.p_min * 0.85, 1000.0 * e["u"]))
 
     def _zu_langsam(self):
         """(Punkt, Strich, Elemente in ms), wenn der kürzeste Filter der Bank klar Punkte und Striche zeigt, die viel
@@ -2288,13 +2385,20 @@ class Decoder:
         # Tempo aus der Filterbank nur bei schwachem Signal und wenn die gelernten Elemente kein klares Muster
         # zeigen – bei starkem Signal mit Nachbarn und AGC sähen sonst die langen Filter besser aus
         schwach = self.snr_glatt is None or self.snr_glatt < 14.0
-        if (schwach and self.bank_d[0] < 5.5 and d_best > self._tor(t_bank / MS) + 0.3 and t_bank > 1.6 * t_lauf
-                and not self.tempo.passt() and not self.tempo.fest):
+        rh = self._rhythmus()
+        bank = (schwach and self.bank_d[0] < 5.5 and d_best > self._tor(t_bank / MS) + 0.3 and t_bank > 1.6 * t_lauf
+                and not self.tempo.passt() and not self.tempo.fest)
+        if bank and rh and t_bank > RH_BANK * rh:
+            bank = False                      # der Rhythmus sagt klar ein schnelleres Tempo (siehe _bank)
+        if bank:
             self.tempo.zuruecksetzen(1200.0 / t_bank)
             self.tempo.begrenzen = True
         else:
             alt = self.tempo
             g = None if alt.fest else self._lern_muster()
+            if rh and not g and not alt.fest and abs(math.log(rh / alt.punkt)) > math.log(RH_FAKTOR):
+                # kein klares Muster in den Elementen der Lernzeit, aber ein klarer Rhythmus: der gilt
+                alt.punkt, alt.strich, alt.luecke = rh, 3.0 * rh, rh
             if g and (abs(math.log(g[0] / alt.punkt)) > math.log(1.25) or abs(math.log(g[1] / alt.strich)) > math.log(1.25)
                       or not 0.5 * g[0] <= alt.luecke <= 1.8 * g[0]):
                 # Die Elemente der Lernzeit zeigen klar Punkte und Striche, das laufend mitgelernte Tempo liegt aber
@@ -2653,10 +2757,11 @@ class Decoder:
                 "snr": self.snr_glatt}
 
     def _ausgabe(self, s, t=None):
+        folge = getattr(self, "folge_an", False)
         if s and s not in (" ", "\n"):
             self.wort_text += s
         elif s:
-            if self.wm_n:
+            if self.wm_n and not folge:
                 self.mischer.merkmal(self.wort_merkmal())
             self._wm_neu()
             self.wort_laeufe, self.wort_text, self.wort_arten = [], "", ""
@@ -2664,6 +2769,8 @@ class Decoder:
             self.wort_gipfel = []
         self.text.append(s)
         self.letztes = s[-1:] if s else self.letztes
+        if folge and s != "\n":
+            return                            # der Text kommt aus dem Folge-Verfahren; nur der Zeilenwechsel gilt von hier
         self.mischer.eigen(t if t is not None else self.zz / FS2, s)
 
     def _phase_anwenden(self):

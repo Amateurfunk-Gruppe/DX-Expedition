@@ -279,6 +279,24 @@ class StationPopup(QFrame):
         else:
             zeile("Empfangen", "%s, %s UTC (%s)" % (tage[g.tm_wday], time.strftime("%d.%m.%Y %H:%M:%S", g), vor_txt))
             zeile("Gehört", "%d× seit %s UTC" % (s.get("n", 1), time.strftime("%H:%M", time.gmtime(s.get("erst", s["t"])))))
+        # Schon gearbeitet? Wann, auf welchem Band und in welcher Betriebsart – das Band von jetzt steht vorn und fett
+        try:
+            qsos = app.logbook.wann_gearbeitet(s["call"])
+        except Exception:
+            qsos = []
+        if qsos:
+            qsos.sort(key=lambda q: (q[1] != str(s["band"]).lower(), -q[0]))
+            teile = []
+            for t, b, m in qsos[:4]:
+                wann = time.strftime("%d.%m.%Y %H:%M", time.gmtime(t)) + " UTC" if t > 0 else "ohne Zeit im Log"
+                hier = b == str(s["band"]).lower()
+                teile.append("<span style='color:%s'>%s%s %s%s</span> · %s"
+                             % ("#15803d" if hier else "#334155", "<b>" if hier else "", b, m, "</b>" if hier else "", wann))
+            if len(qsos) > 4:
+                teile.append("<span style='color:#64748b'>und %d weitere</span>" % (len(qsos) - 4))
+            zeile("Gearbeitet", "<br>".join(teile))
+        else:
+            zeile("Gearbeitet", "<span style='color:#94a3b8'>noch nicht</span>")
         if s.get("grid_falsch"):
             land = app.cty.name(s["lk"]["e"], "de") if s.get("lk") else ""
             zeile("Locator", "<span style='color:#b45309'><b>%s</b> passt nicht zu %s</span> "

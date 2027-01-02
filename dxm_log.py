@@ -86,6 +86,16 @@ class LogBook:
             return 0
         return self.zeit.get((call.upper().strip(), band.lower(), (mode or "").upper()), 0)
 
+    def wann_gearbeitet(self, call):
+        """Alle QSOs mit diesem Rufzeichen je Band und Betriebsart: [(Unix-Zeit des letzten, Band, Betriebsart)],
+        das jüngste zuerst. Zeit 0: das Log nennt keine."""
+        call = (call or "").upper().strip()
+        if not call:
+            return []
+        aus = [(t, b, m) for (c, b, m), t in self.zeit.items() if c == call and m]
+        aus.sort(key=lambda x: -x[0])
+        return aus
+
     def gearbeitet(self, call, band, mode=""):
         """Rufzeichen auf diesem Band (und, wenn angegeben, in dieser Betriebsart) schon im Log?
         Schneller als match(), weil die Bandaktivität, Stationen und Karte das für jede Zeile fragen."""

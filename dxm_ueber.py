@@ -16,6 +16,8 @@ HIER = os.path.dirname(os.path.abspath(__file__))
 FUNKTIONEN = [
     ("Empfang und Senden (wie WSJT-X)", [
         "FT8-AP-Dekodierung wie WSJT-X mit DX-Rufzeichen, QSO-Stand und Sendefrequenz, dazu a7 (vorige Periode) und a8 (DX-Locator) – Menü Dekodieren → Enable AP",
+        "CW: Tempo aus dem Rhythmus, zweiter Decoder DeepCW (Schalter DEEPCW) und Lesen als Folge für Schwund (Schalter FOLGE)",
+        "Stations-Fenster der Karte: Zeile „Gearbeitet“ – wann, auf welchem Band und in welcher Betriebsart",
         "Warteliste: wer während eines QSOs ruft, ist nach dem RR73 sofort an der Reihe – auf Wunsch mit Doppel-Nachricht („A RR73; B <DN9REH> -08“)",
         "Wait & Pounce: gesuchte Station anrufen, sobald sie CQ ruft oder ein QSO beendet (Menü Werkzeuge)",
         "Sammelnachrichten der DXpeditionen („A RR73; DN9REH <DX> -08“) und Sonder-Rufzeichen (<HC1MD/2>) wie WSJT-X",

@@ -93,9 +93,18 @@ Entwickelt von Dietmar, DN9REH. Bis Version 1.3.165 hieß das Programm „WSJT-X
   die Soundkarte hinaus, die Anzeige steht 700 Hz unter der Sendefrequenz (28,0543 MHz + 700 Hz Ton = 28,055 MHz). So
   arbeitet das Programm auch ohne Funkgerät-Steuerung, über Ham Radio Deluxe und mit Funkgeräten, die über die Steuerung
   kein CW geben können. Wie bei FT8 ohne ALC-Ausschlag aussteuern.
-  Decoder: der eigene der CW-Konsole (5 bis 50 WpM, Handtastung), fehlerfrei bis etwa -3 dB Rauschabstand (bezogen auf
-  2500 Hz). Aus der CW-Konsole noch nicht dabei: Stationsliste mit Mehrfach-Decoder, SEMI-QSO, Mithörton am PC und die
-  zweite Decoder-Stufe DeepCW. Betriebszeichen in spitzen Klammern (`<AR>`, `<SK>`, `<KN>`).
+  Decoder: der eigene der CW-Konsole (5 bis 50 WpM, Handtastung). Er prüft sein Tempo am Rhythmus des Signals (ab
+  1.3.204) und rastet im Rauschen nicht mehr auf ein viel zu langsames Tempo ein.
+  **DEEPCW** (ab 1.3.204, Schalter in der Karte DECODER, ab Werk ein): ein zweiter Decoder liest mit, ein trainiertes
+  neuronales Netz; je nach Signal gilt der bessere, unter LOCK steht, welcher. Gemessen mit Testsignalen (Rauschabstand
+  bezogen auf 500 Hz, richtig gelesene Wörter): bei 0 dB 95 % statt 70 %, bei -3 dB 73 % statt 23 %. Braucht den Ordner
+  `deepcw` und das Python-Paket onnxruntime (Installieren.bat installiert es); fehlt eins davon, ist der Schalter nicht da.
+  **FOLGE** (ab 1.3.204, ab Werk aus): für Schwund. Der Text wird als wahrscheinlichste Folge aus Punkten, Strichen und
+  Pausen gelesen statt an einer Schwelle; er kommt rund 1,5 s später. Gemessen: bei 15 dB Schwund und gutem Signal 95 %
+  statt 50 % der Wörter.
+  Aus der CW-Konsole noch nicht dabei: Stationsliste mit Mehrfach-Decoder, SEMI-QSO und Mithörton am PC.
+  Betriebszeichen in spitzen Klammern (`<AR>`, `<SK>`, `<KN>`).
+  DeepCW-Modell: e04, https://github.com/e04/deepcw-engine, MIT-Lizenz (Ordner `deepcw`, siehe `deepcw/LICENSE`).
 - **APRS (Packet Radio, AX.25):** Knopf APRS, Menü Modus oder die Auswahl im Schreibfenster; daneben 1200 Baud (UKW in FM: 144,800 MHz,
   432,500 MHz – das Funkgerät selbst auf FM stellen) oder 300 Baud (Kurzwelle in SSB, Mitte der beiden Töne 1700 Hz).
   Jedes Paket erscheint als Zeile: wer, über welchen Umsetzer, was – Standort mit Locator, Entfernung und Richtung,

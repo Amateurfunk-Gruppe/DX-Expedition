@@ -293,7 +293,10 @@ class FreiEmpfang(QObject):
             if self.mode == "CW":
                 m = self.modem
                 self.cw = {"lock": m.lock, "snr": m.snr, "pitch": m.f if m.lock != "suche" else None,
-                           "filter_hz": m.filter_hz, "tastung": m.tastung}
+                           "filter_hz": m.filter_hz, "tastung": m.tastung, "quelle": m.quelle}
+                if m.meldung:
+                    self.neu.emit(("cwinfo", m.meldung))
+                    m.meldung = ""
                 self.cw_spek = m.spektrum()
                 self._ring.append(bytes(roh))
                 self._ring_n += len(roh)

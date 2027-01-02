@@ -1,0 +1,8 @@
+DeepCW-Modell für den zweiten CW-Decoder von DX Expedition
+
+model.onnx und model.onnx.json stammen unverändert aus
+https://github.com/e04/deepcw-engine (Autor: e04), Stand vom 14.12.2026.
+Lizenz: MIT (siehe LICENSE in diesem Ordner).
+
+Braucht das Python-Paket onnxruntime (Installieren.bat installiert es).
+Fehlt das Paket oder dieser Ordner, liest DX Expedition CW nur mit dem eigenen Decoder.
